@@ -133,7 +133,8 @@ def main():
             del index["errors"][pid]
 
     key = os.environ.get("OPENAI_API_KEY", "").strip()
-    todo = [p for p in posts if p.get("id") in keep_ids and p.get("image_prompt") and p["id"] not in index["images"]]
+    todo = [p for p in posts if p.get("id") in keep_ids and p.get("image_prompt") and p["id"] not in index["images"]
+            and not str(index["errors"].get(p["id"], "")).startswith("안전 정책")]
     todo.sort(key=lambda p: p.get("created_at", ""), reverse=True)
     todo = todo[:MAX_PER_RUN]
 
