@@ -1,0 +1,90 @@
+name: 사진 생성 + 앱 배포
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "data/posts.json"
+      - "app/**"
+      - "scripts/**"
+      - ".github/workflows/**"
+  schedule:
+    # 예비 실행 (UTC). 한국 시간 10:20, 13:20, 16:10
+    - cron: "20 1 * * *"
+    - cron: "20 4 * * *"
+    - cron: "10 7 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Pillow 설치
+        run: pip install --quiet pillow
+
+      - name: 이전 사진 불러오기 (images 브랜치)
+        run: |
+          mkdir -p work
+          if git fetch --depth 1 origin images 2>/dev/null; then
+            git archive FETCH_HEAD | tar -x -C work
+          fi
+          ls work || true
+
+      - name: ChatGPT API로 사진 만들기
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_IMAGE_MODEL: ${{ vars.OPENAI_IMAGE_MODEL }}
+          WORK_DIR: work
+        run: python scripts/generate_images.py
+
+      - name: 사진을 images 브랜치에 저장 (기록 없이 덮어쓰기)
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd work
+          rm -rf .git
+          git init -q -b images
+          git config user.name "knews-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add -A
+          git commit -q -m "images $(date -u +%Y-%m-%dT%H:%MZ)" || exit 0
+          git push -q --force "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" images
+
+      - name: 앱 파일 모으기
+        run: |
+          mkdir -p _site/data
+          cp -r app/. _site/
+          cp data/posts.json _site/data/posts.json
+          cp work/images.json _site/data/images.json
+          mkdir -p _site/data/images
+          cp -r work/images/. _site/data/images/ 2>/dev/null || true
+          date -u +%Y-%m-%dT%H:%M:%SZ > _site/data/built.txt
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - id: deploy
+        uses: actions/deploy-pages@v4

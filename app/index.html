@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1a0f1f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="K마켓 X">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
+<title>K마켓 X</title>
+<style>
+/* VOICE phone tool for a quick afternoon routine: calm, one thumb
+   IDEA a dispatch outbox: each slip waits with its picture, then goes to X
+   PICTURE the slip itself, picture on top, draft below, one big send key
+   COLOUR plum-black ground, white ink, rose for send, amber for warnings
+   TYPE system sans (works offline, Korean + English)
+   LAYOUT single column on phone, two columns of slips on a tablet */
+:root{--bg:#1a0f1f;--panel:#24172b;--edge:#3a2a42;--ink:#f6f1f7;--mute:#b9a8c7;--dusk:#8f7aa8;--rose:#ff8fa3;--rose-ink:#2a0c14;--warn:#ffd27a;--ok:#9be3b5;color-scheme:dark}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--ink)}
+body{font:16px/1.5 system-ui,-apple-system,"Apple SD Gothic Neo","Noto Sans KR",sans-serif;overflow-x:clip;padding-bottom:env(safe-area-inset-bottom)}
+header{padding:calc(14px + env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) 8px max(16px,env(safe-area-inset-left))}
+h1{font-size:26px;line-height:1.1;margin:0 0 4px;letter-spacing:-.02em;font-weight:700}
+.sub{margin:0;color:var(--mute);font-size:14px}
+.clock{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.chip{border:1px solid var(--edge);border-radius:999px;padding:4px 10px;font-size:13px;color:var(--mute);white-space:nowrap}
+.chip b{color:var(--ink)}
+nav{position:sticky;top:0;z-index:5;background:rgba(26,15,31,.94);backdrop-filter:blur(8px);border-bottom:1px solid var(--edge);padding:8px max(16px,env(safe-area-inset-left));display:flex;gap:6px;overflow-x:auto}
+.tab{flex:none;font:600 15px system-ui,sans-serif;color:var(--mute);background:none;border:1px solid var(--edge);border-radius:10px;min-height:40px;padding:0 12px}
+.tab[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.tab .n{font-weight:400;margin-left:4px}
+.rf{margin-left:auto}
+main{padding:12px max(16px,env(safe-area-inset-left)) 40px;display:grid;gap:14px;max-width:1100px;margin:0 auto}
+@media(min-width:760px){main{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}.day{grid-column:1/-1}}
+.day{font-size:14px;color:var(--dusk);margin:6px 2px -4px;font-weight:600}
+.slip{background:var(--panel);border:1px solid var(--edge);border-radius:16px;overflow:hidden}
+.pic{aspect-ratio:3/2;background:#2f2136;display:grid;place-items:center;color:var(--dusk);font-size:14px;text-align:center;padding:0}
+.pic img{width:100%;height:100%;object-fit:cover;display:block}
+.pic .msg{padding:16px}
+.body{padding:14px 14px 16px;display:grid;gap:10px}
+.meta{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13px;color:var(--dusk)}
+.tag{border:1px solid var(--edge);border-radius:6px;padding:1px 7px;color:var(--mute)}
+.st{border-radius:6px;padding:1px 7px;font-weight:600}
+.st.wait{background:#3b2a1a;color:var(--warn)}.st.done{background:#183026;color:var(--ok)}.st.hold{background:#2c2433;color:var(--mute)}
+h2{font-size:18px;line-height:1.35;margin:0}
+details{font-size:15px;color:#e4dbe9}
+summary{color:var(--mute);font-size:14px;cursor:pointer;min-height:32px;display:flex;align-items:center}
+details p{margin:4px 0 0}
+.check{font-size:14px;color:var(--mute);border-left:3px solid var(--dusk);padding-left:10px}
+.check.one{border-left-color:var(--warn);color:#f3e2bd}
+textarea{width:100%;min-height:210px;resize:vertical;font:16px/1.5 system-ui,sans-serif;color:var(--ink);background:var(--bg);border:1px solid var(--edge);border-radius:12px;padding:12px}
+textarea:focus-visible,.btn:focus-visible,.tab:focus-visible{outline:2px solid var(--rose);outline-offset:2px}
+.meter{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center}
+.track{height:6px;border-radius:3px;background:var(--edge);overflow:hidden}
+.fill{height:100%;background:var(--ok)}.fill.near{background:var(--warn)}.fill.over{background:#ff5a6e}
+.count{font-size:14px;white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--mute)}
+.opt{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--mute);min-height:36px}
+.opt input{width:22px;height:22px;accent-color:var(--rose)}
+.btn{font:600 15px system-ui,sans-serif;border-radius:12px;min-height:46px;padding:0 14px;display:inline-flex;align-items:center;justify-content:center;text-decoration:none;border:1px solid var(--edge);background:#2c1f33;color:var(--ink)}
+.btn:active{transform:scale(.98)}
+.btn.send{background:var(--rose);color:var(--rose-ink);border-color:var(--rose);width:100%;min-height:52px;font-size:16px}
+.btn[aria-disabled=true]{opacity:.45;pointer-events:none}
+.row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.row2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.empty{grid-column:1/-1;padding:36px 16px;text-align:center;color:var(--mute);border:1px dashed var(--edge);border-radius:16px}
+.toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%) translateY(120px);background:var(--ink);color:var(--bg);padding:12px 16px;border-radius:12px;font-size:15px;max-width:calc(100% - 32px);transition:transform .25s;z-index:10}
+.toast.show{transform:translateX(-50%) translateY(0)}
+.foot{grid-column:1/-1;color:var(--dusk);font-size:13px;text-align:center}
+@media(prefers-reduced-motion:reduce){.toast{transition:none}}
+</style>
+</head>
+<body>
+<header>
+  <h1>K마켓 X</h1>
+  <p class="sub">글을 점검하고 고친 뒤 사진과 함께 X로 보내세요. 올린 뒤 '게시 완료'를 누르면 목록에서 빠져요.</p>
+  <div class="clock" id="clock"></div>
+</header>
+<nav>
+  <button class="tab" data-f="대기" aria-pressed="true">대기<span class="n" id="n-대기">0</span></button>
+  <button class="tab" data-f="보류" aria-pressed="false">보류<span class="n" id="n-보류">0</span></button>
+  <button class="tab" data-f="게시 완료" aria-pressed="false">완료<span class="n" id="n-게시 완료">0</span></button>
+  <button class="tab rf" id="refresh" aria-pressed="false">새로고침</button>
+</nav>
+<main id="list"><div class="empty">불러오는 중…</div></main>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const https = u => typeof u === "string" && /^https:\/\//.test(u);
+const store = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+};
+let posts = [], images = {}, errors = {}, filter = "대기", built = "";
+const status = store.get("kx-status", {}), edits = store.get("kx-edits", {}), nolink = store.get("kx-nolink", {});
+const blobs = new Map();
+
+function weight(t) {
+  let n = 0;
+  for (const ch of t) { const o = ch.codePointAt(0); n += (o <= 0x10FF || (o >= 0x2000 && o <= 0x200D) || (o >= 0x2010 && o <= 0x201F) || (o >= 0x2032 && o <= 0x2037)) ? 1 : 2; }
+  return n;
+}
+const textOf = p => edits[p.id] ?? p.post_en ?? "";
+const linkOn = p => !nolink[p.id] && https(p.link);
+const full = p => textOf(p) + (linkOn(p) ? "\n\n" + p.link : "");
+const total = p => weight(textOf(p)) + (linkOn(p) ? 25 : 0);
+const stOf = p => status[p.id] || "대기";
+const intent = p => "https://x.com/intent/tweet?text=" + encodeURIComponent(textOf(p)) + (linkOn(p) ? "&url=" + encodeURIComponent(p.link) : "");
+const imgOf = p => images[p.id] ? "data/" + images[p.id].file : "";
+
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove("show"), 3200); }
+
+function card(p) {
+  const st = stOf(p), img = imgOf(p);
+  const one = /1곳만|확인하지 못함|다르/.test(p.check || "");
+  const time = (p.created_at || "").slice(11, 16);
+  const pic = img ? `<img src="${esc(img)}" alt="" loading="lazy">`
+    : errors[p.id] ? `<div class="msg">사진을 만들지 못했어요<br><small>${esc(errors[p.id]).slice(0, 120)}</small></div>`
+    : `<div class="msg">사진 만드는 중… 몇 분 뒤 새로고침하세요</div>`;
+  return `<article class="slip" id="s-${esc(p.id)}">
+  <div class="pic">${pic}</div>
+  <div class="body">
+    <div class="meta"><span class="st ${st === "게시 완료" ? "done" : st === "보류" ? "hold" : "wait"}">${esc(st)}</span><span class="tag">${esc(p.category)}</span><span>${esc(p.outlet)}</span><span>${esc(time)}</span></div>
+    <h2>${esc(p.title_ko)}</h2>
+    <details><summary>한국어 요약 보기</summary><p>${esc(p.summary_ko)}</p></details>
+    <div class="check ${one ? "one" : ""}">${esc(p.check || "교차 확인 메모 없음")}</div>
+    <textarea data-id="${esc(p.id)}" aria-label="영문 게시글">${esc(textOf(p))}</textarea>
+    <div class="meter"><div class="track"><div class="fill" data-fill="${esc(p.id)}"></div></div><span class="count" data-count="${esc(p.id)}"></span></div>
+    <label class="opt"><input type="checkbox" data-link="${esc(p.id)}" ${linkOn(p) ? "checked" : ""} ${https(p.link) ? "" : "disabled"}> 원문 링크 붙이기</label>
+    <button class="btn send" data-act="share" data-id="${esc(p.id)}">${img ? "사진 + 글을 X로 보내기" : "글을 X로 보내기"}</button>
+    <div class="row">
+      <a class="btn" data-intent="${esc(p.id)}" href="${esc(intent(p))}" target="_blank" rel="noopener">글만 X 열기</a>
+      <button class="btn" data-act="copy" data-id="${esc(p.id)}">글 복사</button>
+      ${https(p.link) ? `<a class="btn" href="${esc(p.link)}" target="_blank" rel="noopener">원문</a>` : `<span></span>`}
+    </div>
+    <div class="row2">
+      <button class="btn" data-act="${st === "게시 완료" ? "undo" : "done"}" data-id="${esc(p.id)}">${st === "게시 완료" ? "대기로 되돌리기" : "게시 완료"}</button>
+      <button class="btn" data-act="${st === "보류" ? "undo" : "hold"}" data-id="${esc(p.id)}">${st === "보류" ? "대기로" : "보류"}</button>
+    </div>
+  </div>
+</article>`;
+}
+function meter(p) {
+  const n = total(p), f = document.querySelector(`[data-fill="${CSS.escape(p.id)}"]`), c = document.querySelector(`[data-count="${CSS.escape(p.id)}"]`), a = document.querySelector(`[data-intent="${CSS.escape(p.id)}"]`);
+  if (!f) return;
+  f.style.width = Math.min(100, n / 280 * 100) + "%";
+  f.className = "fill" + (n > 280 ? " over" : n > 270 ? " near" : "");
+  c.textContent = n + " / 280";
+  a.href = intent(p);
+}
+function dayLabel(iso) {
+  const d = new Date(iso);
+  if (isNaN(d)) return "";
+  return d.toLocaleDateString("ko-KR", { timeZone: "Asia/Seoul", month: "long", day: "numeric", weekday: "short" });
+}
+function render() {
+  for (const s of ["대기", "보류", "게시 완료"]) $("n-" + s).textContent = posts.filter(p => stOf(p) === s).length;
+  document.querySelectorAll(".tab[data-f]").forEach(t => t.setAttribute("aria-pressed", t.dataset.f === filter ? "true" : "false"));
+  const shown = posts.filter(p => stOf(p) === filter);
+  let html = "", last = "";
+  for (const p of shown) { const d = dayLabel(p.created_at); if (d !== last) { html += `<div class="day">${esc(d)}</div>`; last = d; } html += card(p); }
+  if (!shown.length) html = `<div class="empty">${filter === "대기" ? "점검할 글이 없어요. 한국 시간 09:40, 12:40, 15:40에 새 글이 들어와요." : "이 목록은 비어 있어요."}</div>`;
+  html += `<p class="foot">${built ? "마지막 업데이트 " + esc(built) : ""}</p>`;
+  $("list").innerHTML = html;
+  shown.forEach(meter);
+  shown.forEach(prefetch);
+}
+async function prefetch(p) {
+  const img = imgOf(p);
+  if (!img || blobs.has(p.id) || stOf(p) !== "대기") return;
+  try { const r = await fetch(img); if (r.ok) blobs.set(p.id, new File([await r.blob()], p.id + ".jpg", { type: "image/jpeg" })); } catch (e) {}
+}
+async function load() {
+  try {
+    const t = Date.now();
+    const [a, b, c] = await Promise.all([
+      fetch("data/posts.json?t=" + t, { cache: "no-store" }).then(r => r.json()),
+      fetch("data/images.json?t=" + t, { cache: "no-store" }).then(r => r.ok ? r.json() : {}).catch(() => ({})),
+      fetch("data/built.txt?t=" + t, { cache: "no-store" }).then(r => r.ok ? r.text() : "").catch(() => "")
+    ]);
+    posts = (a.posts || []).slice().sort((x, y) => (y.created_at || "").localeCompare(x.created_at || ""));
+    images = b.images || {}; errors = b.errors || {};
+    const d = new Date((c || "").trim());
+    built = isNaN(d) ? "" : d.toLocaleString("ko-KR", { timeZone: "Asia/Seoul", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+    render();
+  } catch (e) {
+    $("list").innerHTML = `<div class="empty">글을 불러오지 못했어요. 인터넷 연결을 확인하고 새로고침하세요.</div>`;
+  }
+}
+function setStatus(id, s) {
+  if (s) status[id] = s; else delete status[id];
+  store.set("kx-status", status);
+  render();
+}
+async function share(p) {
+  const text = full(p);
+  try { navigator.clipboard && navigator.clipboard.writeText(text).catch(() => {}); } catch (e) {}
+  const file = blobs.get(p.id);
+  try {
+    if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ files: [file], text });
+      toast("X에서 올린 뒤 '게시 완료'를 눌러 주세요. 글이 빠졌으면 붙여넣기 하세요.");
+      return;
+    }
+    if (navigator.share) { await navigator.share({ text }); toast("X에서 올린 뒤 '게시 완료'를 눌러 주세요."); return; }
+  } catch (e) {
+    if (e && e.name === "AbortError") return;
+  }
+  location.href = intent(p);
+}
+
+$("list").addEventListener("input", ev => {
+  const id = ev.target.dataset.id || ev.target.dataset.link; const p = posts.find(x => x.id === id); if (!p) return;
+  if (ev.target.tagName === "TEXTAREA") { edits[id] = ev.target.value; store.set("kx-edits", edits); }
+  if (ev.target.type === "checkbox") { if (ev.target.checked) delete nolink[id]; else nolink[id] = true; store.set("kx-nolink", nolink); }
+  meter(p);
+});
+$("list").addEventListener("click", async ev => {
+  const b = ev.target.closest("button[data-act]"); if (!b) return;
+  const p = posts.find(x => x.id === b.dataset.id); if (!p) return;
+  const act = b.dataset.act;
+  if (act === "share") share(p);
+  if (act === "copy") { try { await navigator.clipboard.writeText(full(p)); toast("글을 복사했어요."); } catch (e) { toast("복사가 안 돼요. 글을 길게 눌러 복사하세요."); } }
+  if (act === "done") { setStatus(p.id, "게시 완료"); toast("게시 완료로 옮겼어요."); }
+  if (act === "hold") setStatus(p.id, "보류");
+  if (act === "undo") setStatus(p.id, null);
+});
+document.querySelectorAll(".tab[data-f]").forEach(t => t.addEventListener("click", () => { filter = t.dataset.f; render(); window.scrollTo(0, 0); }));
+$("refresh").addEventListener("click", () => { blobs.clear(); load(); toast("새로 불러왔어요."); });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") load(); });
+
+function clock() {
+  const now = new Date();
+  const off = tz => { const p = new Intl.DateTimeFormat("en-US", { timeZone: tz, hour12: false, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).formatToParts(now).reduce((a, q) => (a[q.type] = q.value, a), {});
+    return (Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute) - Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), now.getUTCHours(), now.getUTCMinutes())) / 60000; };
+  const kst = (tz, h) => { let m = (h * 60 - off(tz) + 540) % 1440; if (m < 0) m += 1440; return String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0"); };
+  try { $("clock").innerHTML = [["파리·베를린", "Europe/Paris"], ["런던", "Europe/London"]].map(([n, tz]) => `<span class="chip">${n} 08:00 = 한국 <b>${kst(tz, 8)}</b></span>`).join(""); } catch (e) {}
+}
+clock();
+load();
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+}
+</script>
+</body>
+</html>

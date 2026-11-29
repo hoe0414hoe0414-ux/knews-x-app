@@ -1,0 +1,174 @@
+#!/usr/bin/env python3
+"""게시글마다 ChatGPT(OpenAI) 이미지 API로 사진을 만든다.
+
+- data/posts.json 에서 image_prompt 가 있고 아직 사진이 없는 글을 찾는다.
+- 사진은 work/images/<id>.jpg 로 저장하고, work/images.json 에 기록한다.
+- 사진은 main 브랜치가 아니라 images 브랜치에 따로 보관한다 (저장소 용량 관리).
+- 오래된 사진(KEEP_DAYS 일 초과)은 지운다.
+
+필요한 환경 변수
+  OPENAI_API_KEY      GitHub 저장소 Secret
+  OPENAI_IMAGE_MODEL  (선택) 쓸 모델. 비우면 아래 MODELS 순서대로 시도
+"""
+import base64
+import datetime as dt
+import io
+import json
+import os
+import pathlib
+import sys
+import time
+import urllib.error
+import urllib.request
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+POSTS = ROOT / "data" / "posts.json"
+WORK = pathlib.Path(os.environ.get("WORK_DIR", ROOT / "work"))
+IMG_DIR = WORK / "images"
+INDEX = WORK / "images.json"
+
+MODELS = [m for m in [os.environ.get("OPENAI_IMAGE_MODEL", "").strip(), "gpt-image-2", "gpt-image-1.5", "gpt-image-1"] if m]
+SIZE = "1536x1024"          # X 가로형
+QUALITY = os.environ.get("OPENAI_IMAGE_QUALITY", "medium")
+MAX_PER_RUN = int(os.environ.get("MAX_PER_RUN", "12"))
+KEEP_DAYS = int(os.environ.get("KEEP_DAYS", "21"))
+SAFE_SUFFIX = " No text, no letters, no numbers, no logos, no brand names, no real people."
+KST = dt.timezone(dt.timedelta(hours=9))
+
+
+def load_json(path, default):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, json.JSONDecodeError):
+        return default
+
+
+def call_openai(model, prompt, key):
+    body = {"model": model, "prompt": prompt, "size": SIZE, "quality": QUALITY, "n": 1}
+    req = urllib.request.Request(
+        "https://api.openai.com/v1/images/generations",
+        data=json.dumps(body).encode(),
+        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(req, timeout=240) as r:
+        data = json.loads(r.read())
+    item = data["data"][0]
+    if item.get("b64_json"):
+        return base64.b64decode(item["b64_json"])
+    if item.get("url"):
+        with urllib.request.urlopen(item["url"], timeout=120) as r:
+            return r.read()
+    raise RuntimeError("응답에 이미지가 없음")
+
+
+def to_jpeg(raw):
+    from PIL import Image
+    im = Image.open(io.BytesIO(raw)).convert("RGB")
+    if im.width > 1200:
+        im = im.resize((1200, round(im.height * 1200 / im.width)), Image.LANCZOS)
+    buf = io.BytesIO()
+    im.save(buf, "JPEG", quality=82, optimize=True, progressive=True)
+    return buf.getvalue()
+
+
+def generate(prompt, key, state):
+    """모델을 순서대로 시도한다. 모델 이름 문제면 다음 모델로 넘어간다."""
+    last = None
+    for model in [state.get("model")] + MODELS if state.get("model") else MODELS:
+        if model in state["bad_models"]:
+            continue
+        for attempt in range(2):
+            try:
+                raw = call_openai(model, prompt, key)
+                state["model"] = model
+                return to_jpeg(raw), model
+            except urllib.error.HTTPError as e:
+                msg = e.read().decode(errors="replace")[:500]
+                last = f"{model}: HTTP {e.code} {msg}"
+                low = msg.lower()
+                if e.code in (400, 404) and ("model" in low and ("not found" in low or "does not exist" in low or "invalid" in low or "unknown" in low)):
+                    state["bad_models"].add(model)
+                    break
+                if e.code in (401, 403) and "model" not in low:
+                    raise SystemExit(f"OpenAI 인증 실패: {last}")
+                if e.code == 400 and ("safety" in low or "policy" in low or "moderation" in low):
+                    raise ValueError(f"안전 정책으로 거절됨: {msg[:200]}")
+                if e.code in (429, 500, 502, 503) and attempt == 0:
+                    time.sleep(20)
+                    continue
+                break
+            except (urllib.error.URLError, TimeoutError) as e:
+                last = f"{model}: {e}"
+                if attempt == 0:
+                    time.sleep(10)
+                    continue
+                break
+    raise RuntimeError(last or "사용할 수 있는 모델이 없음")
+
+
+def main():
+    posts = load_json(POSTS, {"posts": []}).get("posts", [])
+    IMG_DIR.mkdir(parents=True, exist_ok=True)
+    index = load_json(INDEX, {"images": {}, "errors": {}})
+    index.setdefault("images", {})
+    index.setdefault("errors", {})
+
+    # 오래된 글의 사진 정리
+    now = dt.datetime.now(KST)
+    keep_ids = set()
+    for p in posts:
+        try:
+            created = dt.datetime.fromisoformat(p.get("created_at", ""))
+        except ValueError:
+            created = now
+        if (now - created).days <= KEEP_DAYS:
+            keep_ids.add(p.get("id"))
+    for pid in list(index["images"]):
+        if pid not in keep_ids:
+            f = IMG_DIR / index["images"][pid]["file"].split("/")[-1]
+            f.unlink(missing_ok=True)
+            del index["images"][pid]
+    for pid in list(index["errors"]):
+        if pid not in keep_ids:
+            del index["errors"][pid]
+
+    key = os.environ.get("OPENAI_API_KEY", "").strip()
+    todo = [p for p in posts if p.get("id") in keep_ids and p.get("image_prompt") and p["id"] not in index["images"]]
+    todo.sort(key=lambda p: p.get("created_at", ""), reverse=True)
+    todo = todo[:MAX_PER_RUN]
+
+    made, failed = 0, 0
+    if not key:
+        print("OPENAI_API_KEY 가 없어 사진 생성을 건너뜀 (Settings → Secrets and variables → Actions 에 추가하세요)")
+    else:
+        state = {"model": None, "bad_models": set()}
+        for p in todo:
+            prompt = p["image_prompt"].strip()
+            if "no real people" not in prompt.lower():
+                prompt += SAFE_SUFFIX
+            try:
+                jpg, model = generate(prompt, key, state)
+            except ValueError as e:
+                index["errors"][p["id"]] = str(e)
+                failed += 1
+                print(f"[거절] {p['id']}: {e}")
+                continue
+            except RuntimeError as e:
+                index["errors"][p["id"]] = str(e)[:300]
+                failed += 1
+                print(f"[실패] {p['id']}: {e}")
+                continue
+            name = f"{p['id']}.jpg"
+            (IMG_DIR / name).write_bytes(jpg)
+            index["images"][p["id"]] = {"file": f"images/{name}", "model": model, "created_at": now.isoformat(timespec="minutes")}
+            index["errors"].pop(p["id"], None)
+            made += 1
+            print(f"[완료] {p['id']} ({model}, {len(jpg)//1024} KB)")
+
+    index["updated_at"] = now.isoformat(timespec="minutes")
+    INDEX.write_text(json.dumps(index, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(f"사진 생성 {made}장, 실패 {failed}장, 대기 {max(0, len(todo) - made - failed)}장")
+
+
+if __name__ == "__main__":
+    sys.exit(main())
