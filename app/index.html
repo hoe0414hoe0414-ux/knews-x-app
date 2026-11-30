@@ -103,7 +103,7 @@ const store = {
 };
 let posts = [], images = {}, errors = {}, filter = "대기", built = "";
 const status = store.get("kx-status", {}), edits = store.get("kx-edits", {}), nolink = store.get("kx-nolink", {});
-const blobs = new Map();
+const blobs = new Map(), pngs = new Map();
 
 function weight(t) {
   let n = 0;
@@ -116,7 +116,10 @@ const full = p => textOf(p) + (linkOn(p) ? "\n\n" + p.link : "");
 const total = p => weight(textOf(p)) + (linkOn(p) ? 25 : 0);
 const stOf = p => status[p.id] || "대기";
 const intent = p => "https://x.com/intent/tweet?text=" + encodeURIComponent(textOf(p)) + (linkOn(p) ? "&url=" + encodeURIComponent(p.link) : "");
-const imgOf = p => images[p.id] ? "data/" + images[p.id].file : "";
+const KEEP_MS = 22 * 3600 * 1000;   // 사진은 휴대폰(앱 안)에 22시간만 둔다
+const idTime = id => { const m = /(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})/.exec(id || ""); return m ? Date.parse(`${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:00+09:00`) : NaN; };
+const fresh = id => { const t = idTime(id); return isNaN(t) || Date.now() - t < KEEP_MS; };
+const imgOf = p => images[p.id] && fresh(p.id) ? "data/" + images[p.id].file : "";
 const isAndroid = /Android/i.test(navigator.userAgent);
 const ampm = t => { if (!/^\d{1,2}:\d{2}$/.test(t || "")) return ""; let [h, m] = t.split(":").map(Number); const ap = h >= 12 ? "PM" : "AM"; h = h % 12 || 12; return h + ":" + String(m).padStart(2, "0") + " " + ap; };
 
@@ -143,12 +146,13 @@ function card(p) {
     <div class="meter"><div class="track"><div class="fill" data-fill="${esc(p.id)}"></div></div><span class="count" data-count="${esc(p.id)}"></span></div>
     <label class="opt"><input type="checkbox" data-link="${esc(p.id)}" ${linkOn(p) ? "checked" : ""} ${https(p.link) ? "" : "disabled"}> 원문 링크 붙이기</label>
     <button class="btn send" data-act="sched" data-id="${esc(p.id)}">X에 예약하기${p.x_time ? " · " + esc(ampm(p.x_time)) : ""}</button>
-    <p class="hint">누르면 글이 들어간 X 글쓰기 창이 Chrome에서 열려요${img ? "(사진은 휴대폰에 자동 저장)" : ""}. 거기서 ${img ? "<b>사진 아이콘</b>으로 방금 저장된 사진 넣기 → " : ""}<b>📅</b> → 오늘 <b>${p.x_time ? esc(ampm(p.x_time)) : "원하는 시각"}</b> → <b>Confirm</b> → <b>Schedule</b></p>
+    <p class="hint">누르면 글이 들어간 X 글쓰기 창이 Chrome에서 열려요${img ? ". 사진은 휴대폰에 저장하지 않고 복사만 해요" : ""}. 거기서 ${img ? "글 칸을 <b>길게 눌러 붙여넣기</b>(사진이 붙음) → " : ""}<b>📅</b> → 오늘 <b>${p.x_time ? esc(ampm(p.x_time)) : "원하는 시각"}</b> → <b>Confirm</b> → <b>Schedule</b></p>
     <div class="row">
       <button class="btn" data-act="share" data-id="${esc(p.id)}">지금 올리기</button>
       <button class="btn" data-act="copy" data-id="${esc(p.id)}">글 복사</button>
       ${https(p.link) ? `<a class="btn" href="${esc(p.link)}" target="_blank" rel="noopener">원문</a>` : `<span></span>`}
     </div>
+    ${img ? `<button class="btn" data-act="savefile" data-id="${esc(p.id)}">붙여넣기가 안 될 때: 사진 파일로 저장</button>` : ""}
     <div class="row2">
       <button class="btn" data-act="${st === "게시 완료" ? "undo" : "done"}" data-id="${esc(p.id)}">${st === "게시 완료" ? "대기로 되돌리기" : "게시 완료"}</button>
       <button class="btn" data-act="${st === "보류" ? "undo" : "hold"}" data-id="${esc(p.id)}">${st === "보류" ? "대기로" : "보류"}</button>
@@ -186,10 +190,31 @@ function render() {
   shown.forEach(meter);
   shown.forEach(prefetch);
 }
+async function toPng(blob) {
+  const bmp = await createImageBitmap(blob);
+  const c = document.createElement("canvas"); c.width = bmp.width; c.height = bmp.height;
+  c.getContext("2d").drawImage(bmp, 0, 0);
+  return await new Promise((ok, no) => c.toBlob(b => b ? ok(b) : no(new Error("png")), "image/png"));
+}
+// 앱 안에 저장된 사진(캐시) 중 22시간 지난 것을 지운다
+async function prune() {
+  try {
+    for (const name of await caches.keys()) {
+      const c = await caches.open(name);
+      for (const req of await c.keys()) if (/\.jpg(\?|$)/.test(req.url) && !fresh(req.url.split("/").pop())) await c.delete(req);
+    }
+  } catch (e) {}
+  for (const id of [...blobs.keys()]) if (!fresh(id)) { blobs.delete(id); pngs.delete(id); }
+}
 async function prefetch(p) {
   const img = imgOf(p);
   if (!img || blobs.has(p.id) || stOf(p) !== "대기") return;
-  try { const r = await fetch(img); if (r.ok) blobs.set(p.id, new File([await r.blob()], p.id + ".jpg", { type: "image/jpeg" })); } catch (e) {}
+  try {
+    const r = await fetch(img); if (!r.ok) return;
+    const b = await r.blob();
+    blobs.set(p.id, new File([b], p.id + ".jpg", { type: "image/jpeg" }));
+    pngs.set(p.id, await toPng(b));
+  } catch (e) {}
 }
 async function load() {
   try {
@@ -213,16 +238,28 @@ function setStatus(id, s) {
   store.set("kx-status", status);
   render();
 }
-function schedule(p) {
-  try { navigator.clipboard && navigator.clipboard.writeText(full(p)).catch(() => {}); } catch (e) {}
+async function schedule(p) {
   const img = imgOf(p);
-  if (img) { const a = document.createElement("a"); a.href = img; a.download = p.id + ".jpg"; document.body.appendChild(a); a.click(); a.remove(); }
+  let copied = false;
+  if (img) {
+    try {
+      let png = pngs.get(p.id);
+      if (!png) { const r = await fetch(img); png = await toPng(await r.blob()); pngs.set(p.id, png); }
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
+      copied = true;
+    } catch (e) {}
+    if (!copied) { toast("사진 복사가 안 됐어요. 아래 '붙여넣기가 안 될 때' 버튼을 쓰세요."); return; }
+  }
   const url = intent(p);
   // 안드로이드: X 앱에는 예약 기능이 없어서 Chrome에서 x.com 글쓰기 창을 연다 (Chrome이 없으면 기본 브라우저)
   const go = isAndroid ? "intent://" + url.replace(/^https:\/\//, "") + "#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=" + encodeURIComponent(url) + ";end" : url;
   setStatus(p.id, "게시 완료");
-  toast("예약 창을 열었어요. 이 글은 '완료'로 옮겼어요 (취소는 완료 탭에서 '대기로 되돌리기').");
-  setTimeout(() => { if (isAndroid) location.href = go; else window.open(go, "_blank", "noopener"); }, img ? 700 : 50);
+  toast(copied ? "사진을 복사했어요. X 글 칸을 길게 눌러 '붙여넣기' 하세요." : "예약 창을 열었어요. 이 글은 '완료'로 옮겼어요.");
+  setTimeout(() => { if (isAndroid) location.href = go; else window.open(go, "_blank", "noopener"); }, 300);
+}
+function saveFile(p) {
+  const a = document.createElement("a"); a.href = imgOf(p); a.download = p.id + ".jpg"; document.body.appendChild(a); a.click(); a.remove();
+  toast("사진을 휴대폰 '다운로드'에 저장했어요. 이 파일은 직접 지워야 해요.");
 }
 async function share(p) {
   const text = full(p);
@@ -254,13 +291,14 @@ $("list").addEventListener("click", async ev => {
   if (act === "share") share(p);
   if (act === "copy") { try { await navigator.clipboard.writeText(full(p)); toast("글을 복사했어요."); } catch (e) { toast("복사가 안 돼요. 글을 길게 눌러 복사하세요."); } }
   if (act === "sched") schedule(p);
+  if (act === "savefile") saveFile(p);
   if (act === "done") { setStatus(p.id, "게시 완료"); toast("게시 완료로 옮겼어요."); }
   if (act === "hold") setStatus(p.id, "보류");
   if (act === "undo") setStatus(p.id, null);
 });
 document.querySelectorAll(".tab[data-f]").forEach(t => t.addEventListener("click", () => { filter = t.dataset.f; render(); window.scrollTo(0, 0); }));
 $("refresh").addEventListener("click", () => { blobs.clear(); load(); toast("새로 불러왔어요."); });
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") load(); });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { prune(); load(); } });
 
 function clock() {
   const now = new Date();
@@ -270,6 +308,7 @@ function clock() {
   try { $("clock").innerHTML = [["파리·베를린", "Europe/Paris"], ["런던", "Europe/London"]].map(([n, tz]) => `<span class="chip">${n} 08:00 = 한국 <b>${kst(tz, 8)}</b></span>`).join(""); } catch (e) {}
 }
 clock();
+prune();
 load();
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 }
