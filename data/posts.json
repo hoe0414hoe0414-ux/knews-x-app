@@ -1,17 +1,4 @@
 {
- "updated_at": "2026-11-30T02:45:00+09:00",
- "posts": [
-  {
-   "id": "20261130-0245-01",
-   "created_at": "2026-11-30T02:45:00+09:00",
-   "category": "주식·가상자산",
-   "title_ko": "바이낸스, SK하이닉스 토큰 배당을 토큰으로 재투자",
-   "summary_ko": "바이낸스가 계열사의 토큰화 증권 서비스 bStocks에서 SK하이닉스 상품(SKHYB)의 배당을 현금 대신 같은 상품의 추가 수량으로 지급한다고 27일(현지시각) 공지했다. 기준이 되는 SK하이닉스 3분기 배당은 보통주 1주당 2만원(실적 배당 1만원과 키옥시아 지분 매각 차익 특별배당 1만원)이고 배당 기준일은 11월 30일이다. bStocks 보유자는 SK하이닉스 주식을 직접 소유하지 않으며, 정확한 지급일과 요건은 공개되지 않았다.",
-   "post_en": "🇰🇷 Binance will pay SK hynix dividends on its tokenised SKHYB as extra tokens, not cash. Payout: ₩20,000 a share, record date 30 Nov.\n\nWhy it matters: holders get the dividend without owning the shares.\n\n(Source: Blockmedia)",
-   "link": "https://www.blockmedia.co.kr/archives/1171873",
-   "outlet": "블록미디어",
-   "check": "SK하이닉스 3분기 배당(주당 2만원, 기준일 11월 30일)은 SBS Biz·뉴시스 보도로 확인함. 바이낸스 bStocks 배당 재투자는 블록미디어 1곳만 확인함 → 바이낸스 공식 공지를 확인하세요. Why it matters 줄은 본인 관점으로 다시 써 주세요.",
-   "image_prompt": "Clean editorial illustration, landscape format: a glowing silicon memory chip resting on a neat stack of abstract golden coins, with small translucent digital tokens rising from the coins and multiplying like seeds, against a deep blue night sky with faint circuit-board patterns. Calm, premium financial-news style. no text, no logos, no real people"
-  }
- ]
+ "updated_at": "2026-12-01T01:40+09:00",
+ "posts": []
 }
