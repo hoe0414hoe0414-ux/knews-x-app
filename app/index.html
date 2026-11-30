@@ -126,7 +126,7 @@ function card(p) {
     : errors[p.id] ? `<div class="msg">사진을 만들지 못했어요<br><small>${esc(errors[p.id]).slice(0, 120)}</small></div>`
     : p.image_prompt ? `<div class="msg">사진 만드는 중… 몇 분 뒤 새로고침하세요</div>` : "";
   const others = (p.platforms || []).filter(x => x !== "X");
-  const plan = p.rank ? `<div class="plan"><span>오늘 <b>${p.rank}번</b> 글 · X에 <b>${esc(p.x_time)}</b>쯤 올리기</span><small>${others.length ? esc(others.join("·")) + "에는 자동으로 올라가요" : "X에만 올라가는 글이에요"}${p.score_note ? " · 점수 " + esc(p.score_note) : ""}</small></div>` : "";
+  const plan = p.rank ? `<div class="plan"><span>오늘 <b>${p.rank}번</b> 글 · X에 <b>${esc(p.x_time)}</b> 게시(또는 예약)</span><small>${others.length ? esc(others.join("·")) + "에는 자동으로 올라가요" : "X에만 올라가는 글이에요"}${p.score_note ? " · 점수 " + esc(p.score_note) : ""}</small></div>` : "";
   return `<article class="slip${p.rank ? "" : " extra"}" id="s-${esc(p.id)}">
   ${pic ? `<div class="pic">${pic}</div>` : ""}
   <div class="body">
@@ -144,6 +144,7 @@ function card(p) {
       <button class="btn" data-act="copy" data-id="${esc(p.id)}">글 복사</button>
       ${https(p.link) ? `<a class="btn" href="${esc(p.link)}" target="_blank" rel="noopener">원문</a>` : `<span></span>`}
     </div>
+    ${img ? `<button class="btn" data-act="saveimg" data-id="${esc(p.id)}">사진 저장 (예약할 때 첨부용)</button>` : ""}
     <div class="row2">
       <button class="btn" data-act="${st === "게시 완료" ? "undo" : "done"}" data-id="${esc(p.id)}">${st === "게시 완료" ? "대기로 되돌리기" : "게시 완료"}</button>
       <button class="btn" data-act="${st === "보류" ? "undo" : "hold"}" data-id="${esc(p.id)}">${st === "보류" ? "대기로" : "보류"}</button>
@@ -170,7 +171,7 @@ function render() {
   const shown = posts.filter(p => stOf(p) === filter);
   const top = shown.filter(p => p.rank), rest = shown.filter(p => !p.rank);
   let html = "", last = "";
-  if (top.length) html += `<div class="day">오늘 X에 올릴 글 · 순서대로 30분 간격</div>` + top.map(card).join("");
+  if (top.length) html += `<div class="day">오늘 X에 올릴 글 · 20분 간격 (x.com에서 한 번에 예약해도 돼요)</div>` + top.map(card).join("");
   if (rest.length) {
     html += `<div class="day">${posts.some(p => p.rank) ? "예비 후보 (순위 밖 · 순위 글에 문제가 있을 때만)" : "후보 · 오늘 올릴 4건은 16:10쯤 정해져요"}</div>`;
     for (const p of rest) { const d = dayLabel(p.created_at); if (top.length === 0 && d !== last) { html += `<div class="day">${esc(d)}</div>`; last = d; } html += card(p); }
@@ -208,6 +209,14 @@ function setStatus(id, s) {
   store.set("kx-status", status);
   render();
 }
+async function saveImg(p) {
+  const file = blobs.get(p.id);
+  try {
+    if (file && navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file] }); toast("'이미지 저장'을 누르면 사진첩에 저장돼요."); return; }
+  } catch (e) { if (e && e.name === "AbortError") return; }
+  const a = document.createElement("a"); a.href = imgOf(p); a.download = p.id + ".jpg"; document.body.appendChild(a); a.click(); a.remove();
+  toast("저장이 안 되면 사진을 길게 눌러 저장하세요.");
+}
 async function share(p) {
   const text = full(p);
   try { navigator.clipboard && navigator.clipboard.writeText(text).catch(() => {}); } catch (e) {}
@@ -237,6 +246,7 @@ $("list").addEventListener("click", async ev => {
   const act = b.dataset.act;
   if (act === "share") share(p);
   if (act === "copy") { try { await navigator.clipboard.writeText(full(p)); toast("글을 복사했어요."); } catch (e) { toast("복사가 안 돼요. 글을 길게 눌러 복사하세요."); } }
+  if (act === "saveimg") saveImg(p);
   if (act === "done") { setStatus(p.id, "게시 완료"); toast("게시 완료로 옮겼어요."); }
   if (act === "hold") setStatus(p.id, "보류");
   if (act === "undo") setStatus(p.id, null);

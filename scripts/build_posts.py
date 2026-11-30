@@ -35,9 +35,9 @@ NCOLS = 16
 # 순위별로 올릴 곳과 X 게시 권장 시각 (한국 시간). PRINCIPLES.md 의 표와 같아야 한다.
 PLAN = {
     1: {"platforms": ["X", "Threads", "Facebook"], "x_time": "16:30"},
-    2: {"platforms": ["X", "Threads", "Facebook"], "x_time": "17:00"},
-    3: {"platforms": ["X", "Threads"], "x_time": "17:30"},
-    4: {"platforms": ["X"], "x_time": "18:00"},
+    2: {"platforms": ["X", "Threads", "Facebook"], "x_time": "16:50"},
+    3: {"platforms": ["X", "Threads"], "x_time": "17:10"},
+    4: {"platforms": ["X"], "x_time": "17:30"},
 }
 
 
