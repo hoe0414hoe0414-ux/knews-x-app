@@ -49,6 +49,8 @@ main{padding:12px max(16px,env(safe-area-inset-left)) 40px;display:grid;gap:14px
 .plan{font-size:14px;color:var(--ink);background:#2c1f33;border-radius:10px;padding:8px 10px;display:grid;gap:2px}
 .plan small{color:var(--mute);font-size:13px}
 .slip.extra{opacity:.82}
+.hint{margin:-4px 0 0;font-size:13px;color:var(--mute);line-height:1.45}
+.hint b{color:var(--ink)}
 h2{font-size:18px;line-height:1.35;margin:0}
 details{font-size:15px;color:#e4dbe9}
 summary{color:var(--mute);font-size:14px;cursor:pointer;min-height:32px;display:flex;align-items:center}
@@ -79,7 +81,7 @@ textarea:focus-visible,.btn:focus-visible,.tab:focus-visible{outline:2px solid v
 <body>
 <header>
   <h1>K마켓 X</h1>
-  <p class="sub">오늘 순위 1~4번 글을 차례로 점검해 X로 보내세요. 올린 뒤 '게시 완료'를 누르면 목록에서 빠져요.</p>
+  <p class="sub">맨 위 글부터 점검하고 'X에 예약하기'를 누르세요. 예약 창이 열리고, 그 글은 '완료'로 옮겨져요.</p>
   <div class="clock" id="clock"></div>
 </header>
 <nav>
@@ -115,6 +117,8 @@ const total = p => weight(textOf(p)) + (linkOn(p) ? 25 : 0);
 const stOf = p => status[p.id] || "대기";
 const intent = p => "https://x.com/intent/tweet?text=" + encodeURIComponent(textOf(p)) + (linkOn(p) ? "&url=" + encodeURIComponent(p.link) : "");
 const imgOf = p => images[p.id] ? "data/" + images[p.id].file : "";
+const isAndroid = /Android/i.test(navigator.userAgent);
+const ampm = t => { if (!/^\d{1,2}:\d{2}$/.test(t || "")) return ""; let [h, m] = t.split(":").map(Number); const ap = h >= 12 ? "PM" : "AM"; h = h % 12 || 12; return h + ":" + String(m).padStart(2, "0") + " " + ap; };
 
 function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove("show"), 3200); }
 
@@ -138,13 +142,13 @@ function card(p) {
     <textarea data-id="${esc(p.id)}" aria-label="영문 게시글">${esc(textOf(p))}</textarea>
     <div class="meter"><div class="track"><div class="fill" data-fill="${esc(p.id)}"></div></div><span class="count" data-count="${esc(p.id)}"></span></div>
     <label class="opt"><input type="checkbox" data-link="${esc(p.id)}" ${linkOn(p) ? "checked" : ""} ${https(p.link) ? "" : "disabled"}> 원문 링크 붙이기</label>
-    <button class="btn send" data-act="share" data-id="${esc(p.id)}">${img ? "사진 + 글을 X로 보내기" : "글을 X로 보내기"}</button>
+    <button class="btn send" data-act="sched" data-id="${esc(p.id)}">X에 예약하기${p.x_time ? " · " + esc(ampm(p.x_time)) : ""}</button>
+    <p class="hint">누르면 글이 들어간 X 글쓰기 창이 Chrome에서 열려요${img ? "(사진은 휴대폰에 자동 저장)" : ""}. 거기서 ${img ? "<b>사진 아이콘</b>으로 방금 저장된 사진 넣기 → " : ""}<b>📅</b> → 오늘 <b>${p.x_time ? esc(ampm(p.x_time)) : "원하는 시각"}</b> → <b>Confirm</b> → <b>Schedule</b></p>
     <div class="row">
-      <a class="btn" data-intent="${esc(p.id)}" href="${esc(intent(p))}" target="_blank" rel="noopener">글만 X 열기</a>
+      <button class="btn" data-act="share" data-id="${esc(p.id)}">지금 올리기</button>
       <button class="btn" data-act="copy" data-id="${esc(p.id)}">글 복사</button>
       ${https(p.link) ? `<a class="btn" href="${esc(p.link)}" target="_blank" rel="noopener">원문</a>` : `<span></span>`}
     </div>
-    ${img ? `<button class="btn" data-act="saveimg" data-id="${esc(p.id)}">사진 저장 (예약할 때 첨부용)</button>` : ""}
     <div class="row2">
       <button class="btn" data-act="${st === "게시 완료" ? "undo" : "done"}" data-id="${esc(p.id)}">${st === "게시 완료" ? "대기로 되돌리기" : "게시 완료"}</button>
       <button class="btn" data-act="${st === "보류" ? "undo" : "hold"}" data-id="${esc(p.id)}">${st === "보류" ? "대기로" : "보류"}</button>
@@ -158,7 +162,7 @@ function meter(p) {
   f.style.width = Math.min(100, n / 280 * 100) + "%";
   f.className = "fill" + (n > 280 ? " over" : n > 270 ? " near" : "");
   c.textContent = n + " / 280";
-  a.href = intent(p);
+  if (a) a.href = intent(p);
 }
 function dayLabel(iso) {
   const d = new Date(iso);
@@ -171,7 +175,7 @@ function render() {
   const shown = posts.filter(p => stOf(p) === filter);
   const top = shown.filter(p => p.rank), rest = shown.filter(p => !p.rank);
   let html = "", last = "";
-  if (top.length) html += `<div class="day">오늘 X에 올릴 글 · 20분 간격 (x.com에서 한 번에 예약해도 돼요)</div>` + top.map(card).join("");
+  if (top.length) html += `<div class="day">오늘 X에 올릴 글 · 20분 간격 · 위에서부터 차례로 예약</div>` + top.map(card).join("");
   if (rest.length) {
     html += `<div class="day">${posts.some(p => p.rank) ? "예비 후보 (순위 밖 · 순위 글에 문제가 있을 때만)" : "후보 · 오늘 올릴 4건은 16:10쯤 정해져요"}</div>`;
     for (const p of rest) { const d = dayLabel(p.created_at); if (top.length === 0 && d !== last) { html += `<div class="day">${esc(d)}</div>`; last = d; } html += card(p); }
@@ -209,13 +213,16 @@ function setStatus(id, s) {
   store.set("kx-status", status);
   render();
 }
-async function saveImg(p) {
-  const file = blobs.get(p.id);
-  try {
-    if (file && navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file] }); toast("'이미지 저장'을 누르면 사진첩에 저장돼요."); return; }
-  } catch (e) { if (e && e.name === "AbortError") return; }
-  const a = document.createElement("a"); a.href = imgOf(p); a.download = p.id + ".jpg"; document.body.appendChild(a); a.click(); a.remove();
-  toast("저장이 안 되면 사진을 길게 눌러 저장하세요.");
+function schedule(p) {
+  try { navigator.clipboard && navigator.clipboard.writeText(full(p)).catch(() => {}); } catch (e) {}
+  const img = imgOf(p);
+  if (img) { const a = document.createElement("a"); a.href = img; a.download = p.id + ".jpg"; document.body.appendChild(a); a.click(); a.remove(); }
+  const url = intent(p);
+  // 안드로이드: X 앱에는 예약 기능이 없어서 Chrome에서 x.com 글쓰기 창을 연다 (Chrome이 없으면 기본 브라우저)
+  const go = isAndroid ? "intent://" + url.replace(/^https:\/\//, "") + "#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=" + encodeURIComponent(url) + ";end" : url;
+  setStatus(p.id, "게시 완료");
+  toast("예약 창을 열었어요. 이 글은 '완료'로 옮겼어요 (취소는 완료 탭에서 '대기로 되돌리기').");
+  setTimeout(() => { if (isAndroid) location.href = go; else window.open(go, "_blank", "noopener"); }, img ? 700 : 50);
 }
 async function share(p) {
   const text = full(p);
@@ -246,7 +253,7 @@ $("list").addEventListener("click", async ev => {
   const act = b.dataset.act;
   if (act === "share") share(p);
   if (act === "copy") { try { await navigator.clipboard.writeText(full(p)); toast("글을 복사했어요."); } catch (e) { toast("복사가 안 돼요. 글을 길게 눌러 복사하세요."); } }
-  if (act === "saveimg") saveImg(p);
+  if (act === "sched") schedule(p);
   if (act === "done") { setStatus(p.id, "게시 완료"); toast("게시 완료로 옮겼어요."); }
   if (act === "hold") setStatus(p.id, "보류");
   if (act === "undo") setStatus(p.id, null);
