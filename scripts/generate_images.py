@@ -5,6 +5,7 @@
 - 사진은 work/images/<id>.jpg 로 저장하고, work/images.json 에 기록한다.
 - 사진은 main 브랜치가 아니라 images 브랜치에 따로 보관한다 (저장소 용량 관리).
 - 오래된 사진(KEEP_DAYS 일 초과)은 지운다.
+- 하루(한국 날짜)에 새로 만드는 사진은 MAX_PER_DAY 장까지만 (사용자 원칙: 하루 최대 2장, 순위 1·2위 글).
 
 필요한 환경 변수
   OPENAI_API_KEY      GitHub 저장소 Secret
@@ -31,6 +32,7 @@ MODELS = [m for m in [os.environ.get("OPENAI_IMAGE_MODEL", "").strip(), "gpt-ima
 SIZE = "1536x1024"          # X 가로형
 QUALITY = os.environ.get("OPENAI_IMAGE_QUALITY", "medium")
 MAX_PER_RUN = int(os.environ.get("MAX_PER_RUN", "12"))
+MAX_PER_DAY = int(os.environ.get("MAX_PER_DAY", "2"))
 KEEP_DAYS = int(os.environ.get("KEEP_DAYS", "21"))
 SAFE_SUFFIX = " No text, no letters, no numbers, no logos, no brand names, no real people."
 KST = dt.timezone(dt.timedelta(hours=9))
@@ -136,7 +138,13 @@ def main():
     todo = [p for p in posts if p.get("id") in keep_ids and p.get("image_prompt") and p["id"] not in index["images"]
             and not str(index["errors"].get(p["id"], "")).startswith("안전 정책")]
     todo.sort(key=lambda p: p.get("created_at", ""), reverse=True)
-    todo = todo[:MAX_PER_RUN]
+    todo.sort(key=lambda p: p.get("rank") or 99)   # 순위 높은 글부터
+    today = now.strftime("%Y-%m-%d")
+    made_today = sum(1 for v in index["images"].values() if str(v.get("created_at", "")).startswith(today))
+    left_today = max(0, MAX_PER_DAY - made_today)
+    if len(todo) > left_today:
+        print(f"오늘 이미 {made_today}장 만듦 → 하루 한도 {MAX_PER_DAY}장이라 {len(todo) - left_today}건은 건너뜀")
+    todo = todo[:min(MAX_PER_RUN, left_today)]
 
     made, failed = 0, 0
     if not key:

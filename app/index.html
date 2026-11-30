@@ -45,6 +45,10 @@ main{padding:12px max(16px,env(safe-area-inset-left)) 40px;display:grid;gap:14px
 .tag{border:1px solid var(--edge);border-radius:6px;padding:1px 7px;color:var(--mute)}
 .st{border-radius:6px;padding:1px 7px;font-weight:600}
 .st.wait{background:#3b2a1a;color:var(--warn)}.st.done{background:#183026;color:var(--ok)}.st.hold{background:#2c2433;color:var(--mute)}
+.rank{background:var(--rose);color:var(--rose-ink);border-radius:6px;padding:1px 8px;font-weight:700}
+.plan{font-size:14px;color:var(--ink);background:#2c1f33;border-radius:10px;padding:8px 10px;display:grid;gap:2px}
+.plan small{color:var(--mute);font-size:13px}
+.slip.extra{opacity:.82}
 h2{font-size:18px;line-height:1.35;margin:0}
 details{font-size:15px;color:#e4dbe9}
 summary{color:var(--mute);font-size:14px;cursor:pointer;min-height:32px;display:flex;align-items:center}
@@ -75,7 +79,7 @@ textarea:focus-visible,.btn:focus-visible,.tab:focus-visible{outline:2px solid v
 <body>
 <header>
   <h1>K마켓 X</h1>
-  <p class="sub">글을 점검하고 고친 뒤 사진과 함께 X로 보내세요. 올린 뒤 '게시 완료'를 누르면 목록에서 빠져요.</p>
+  <p class="sub">오늘 순위 1~4번 글을 차례로 점검해 X로 보내세요. 올린 뒤 '게시 완료'를 누르면 목록에서 빠져요.</p>
   <div class="clock" id="clock"></div>
 </header>
 <nav>
@@ -120,12 +124,15 @@ function card(p) {
   const time = (p.created_at || "").slice(11, 16);
   const pic = img ? `<img src="${esc(img)}" alt="" loading="lazy">`
     : errors[p.id] ? `<div class="msg">사진을 만들지 못했어요<br><small>${esc(errors[p.id]).slice(0, 120)}</small></div>`
-    : `<div class="msg">사진 만드는 중… 몇 분 뒤 새로고침하세요</div>`;
-  return `<article class="slip" id="s-${esc(p.id)}">
-  <div class="pic">${pic}</div>
+    : p.image_prompt ? `<div class="msg">사진 만드는 중… 몇 분 뒤 새로고침하세요</div>` : "";
+  const others = (p.platforms || []).filter(x => x !== "X");
+  const plan = p.rank ? `<div class="plan"><span>오늘 <b>${p.rank}번</b> 글 · X에 <b>${esc(p.x_time)}</b>쯤 올리기</span><small>${others.length ? esc(others.join("·")) + "에는 자동으로 올라가요" : "X에만 올라가는 글이에요"}${p.score_note ? " · 점수 " + esc(p.score_note) : ""}</small></div>` : "";
+  return `<article class="slip${p.rank ? "" : " extra"}" id="s-${esc(p.id)}">
+  ${pic ? `<div class="pic">${pic}</div>` : ""}
   <div class="body">
-    <div class="meta"><span class="st ${st === "게시 완료" ? "done" : st === "보류" ? "hold" : "wait"}">${esc(st)}</span><span class="tag">${esc(p.category)}</span><span>${esc(p.outlet)}</span><span>${esc(time)}</span></div>
+    <div class="meta">${p.rank ? `<span class="rank">${p.rank}</span>` : ""}<span class="st ${st === "게시 완료" ? "done" : st === "보류" ? "hold" : "wait"}">${esc(st)}</span><span class="tag">${esc(p.category)}</span><span>${esc(p.outlet)}</span><span>${esc(time)}</span></div>
     <h2>${esc(p.title_ko)}</h2>
+    ${plan}
     <details><summary>한국어 요약 보기</summary><p>${esc(p.summary_ko)}</p></details>
     <div class="check ${one ? "one" : ""}">${esc(p.check || "교차 확인 메모 없음")}</div>
     <textarea data-id="${esc(p.id)}" aria-label="영문 게시글">${esc(textOf(p))}</textarea>
@@ -161,9 +168,14 @@ function render() {
   for (const s of ["대기", "보류", "게시 완료"]) $("n-" + s).textContent = posts.filter(p => stOf(p) === s).length;
   document.querySelectorAll(".tab[data-f]").forEach(t => t.setAttribute("aria-pressed", t.dataset.f === filter ? "true" : "false"));
   const shown = posts.filter(p => stOf(p) === filter);
+  const top = shown.filter(p => p.rank), rest = shown.filter(p => !p.rank);
   let html = "", last = "";
-  for (const p of shown) { const d = dayLabel(p.created_at); if (d !== last) { html += `<div class="day">${esc(d)}</div>`; last = d; } html += card(p); }
-  if (!shown.length) html = `<div class="empty">${filter === "대기" ? "점검할 글이 없어요. 한국 시간 09:40, 12:40, 15:40에 새 글이 들어와요." : "이 목록은 비어 있어요."}</div>`;
+  if (top.length) html += `<div class="day">오늘 X에 올릴 글 · 순서대로 30분 간격</div>` + top.map(card).join("");
+  if (rest.length) {
+    html += `<div class="day">${posts.some(p => p.rank) ? "예비 후보 (순위 밖 · 순위 글에 문제가 있을 때만)" : "후보 · 오늘 올릴 4건은 16:10쯤 정해져요"}</div>`;
+    for (const p of rest) { const d = dayLabel(p.created_at); if (top.length === 0 && d !== last) { html += `<div class="day">${esc(d)}</div>`; last = d; } html += card(p); }
+  }
+  if (!shown.length) html = `<div class="empty">${filter === "대기" ? "점검할 글이 없어요. 한국 시간 08:40, 11:40, 15:40에 새 글이 들어오고, 16:10쯤 오늘 올릴 4건이 정해져요." : "이 목록은 비어 있어요."}</div>`;
   html += `<p class="foot">${built ? "마지막 업데이트 " + esc(built) : ""}</p>`;
   $("list").innerHTML = html;
   shown.forEach(meter);
@@ -182,7 +194,7 @@ async function load() {
       fetch("data/images.json?t=" + t, { cache: "no-store" }).then(r => r.ok ? r.json() : {}).catch(() => ({})),
       fetch("data/built.txt?t=" + t, { cache: "no-store" }).then(r => r.ok ? r.text() : "").catch(() => "")
     ]);
-    posts = (a.posts || []).slice().sort((x, y) => (y.created_at || "").localeCompare(x.created_at || ""));
+    posts = (a.posts || []).slice().sort((x, y) => ((x.rank || 99) - (y.rank || 99)) || (y.created_at || "").localeCompare(x.created_at || ""));
     images = b.images || {}; errors = b.errors || {};
     const d = new Date((c || "").trim());
     built = isNaN(d) ? "" : d.toLocaleString("ko-KR", { timeZone: "Asia/Seoul", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });

@@ -11,6 +11,8 @@ on:
     # Google 시트에서 최근 24시간 글을 읽어 앱을 다시 만든다 (UTC 기준).
     # 한국 시간 09:07~18:37, 30분마다
     - cron: "7,37 0-9 * * *"
+    # 15:40 수집이 오늘 순위를 정한 직후 사진이 늦지 않게 한 번 더 (한국 16:22)
+    - cron: "22 7 * * *"
   workflow_dispatch:
 
 permissions:
@@ -58,6 +60,7 @@ jobs:
           OPENAI_IMAGE_MODEL: ${{ vars.OPENAI_IMAGE_MODEL }}
           WORK_DIR: work
           KEEP_DAYS: "2"
+          MAX_PER_DAY: "2"
         run: python scripts/generate_images.py
 
       - name: 사진을 images 브랜치에 저장 (기록 없이 덮어쓰기)
