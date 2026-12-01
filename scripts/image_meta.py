@@ -1,86 +1,54 @@
 """생성한 사진에 메타데이터를 넣는다.
 
-- JPG 안에 EXIF(윈도 탐색기 '자세히' 탭에 보임)와 XMP(Adobe 프로그램·스톡 사이트가 읽음)를 함께 넣는다.
-- 같은 내용을 <id>.json, 그리고 사용자의 스톡 업로더 '메타데이터.csv'와 같은 열 형식의 <id>.csv 로도 남긴다.
-- AI로 만든 사진이라는 표시(IPTC DigitalSourceType = trainedAlgorithmicMedia)를 넣는다.
+스톡 사진 정보의 기준은 사용자의 '스톡 AI 스튜디오'(저장소 picture-upload-program)의 메타데이터.csv다.
+- <id>.csv: 메타데이터.csv와 같은 열의 한 줄. 이 앱만 아는 칸(AI생성·생성도구·프롬프트)만 채운다.
+  제목·설명·키워드·인물포함·Adobe카테고리는 비워 두어 스톡 AI 스튜디오의 AI 자동 입력이 사진을 보고 채우게 한다.
+  뉴스 내용(시장 반등, 수출 기록 등)이 키워드에 들어가면 Adobe의 '실제 뉴스 사건 암시 금지'와
+  '사진에 없는 주장 금지'(사용자의 반려 줄이기 규칙)에 걸리기 때문이다.
+  스톡 AI 스튜디오가 드라이브에서 이 파일을 메타데이터.csv에 합친 뒤 휴지통으로 보낸다.
+- JPG 안에는 AI 생성 표시(IPTC DigitalSourceType = trainedAlgorithmicMedia)와 만든 사람·도구만 넣는다.
+  제목·키워드는 넣지 않는다. 스톡 AI 스튜디오가 업로드 묶음을 만들 때 메타데이터.csv 값을 IPTC로 넣는데,
+  다른 값이 XMP에 남아 있으면 스톡 사이트가 어느 쪽을 읽을지 알 수 없다.
 """
 import csv
 import datetime as dt
 import io
-import re
 import struct
 from xml.sax.saxutils import escape
 
 CREATOR = "K-Moneyman"
+TOOL = "openai-api"            # 스톡 AI 스튜디오의 [ai_tools] allowed 값
 AI_SOURCE = "http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia"
-STYLE_WORDS = {"clean", "editorial", "illustration", "landscape", "format", "minimal", "flat", "style", "gentle",
-               "texture", "palette", "soft", "muted", "stylised", "stylized", "no", "text", "logos", "real", "people"}
-STOP = {"a", "an", "the", "and", "or", "of", "in", "on", "at", "to", "from", "with", "behind", "inside", "over", "into",
-        "its", "it", "is", "are", "one", "two", "small", "broad", "rows", "row", "stands", "stand", "fly", "flies", "lift",
-        "lifts", "spills", "out", "against", "like", "that", "this", "as", "by", "for", "left", "right", "pale", "sky"}
-
-
-def _clean_prompt(prompt):
-    p = re.sub(r"\s*no text, no logos, no real people\.?\s*$", "", prompt.strip(), flags=re.I)
-    p = re.sub(r"^\s*clean editorial illustration,?\s*landscape format\.?\s*", "", p, flags=re.I)
-    return p.strip()
+META_VERSION = "2"             # 바꾸면 이미 만든 사진에도 다시 넣는다
+NS = "https://hoe0414hoe0414-ux.github.io/knews-x-app/ns/1.0/"
 
 
 def build_meta(post, model, created_at):
-    """시트의 사진 제목(Q)·키워드(R)를 쓰고, 없으면 프롬프트에서 만든다."""
-    prompt = (post.get("image_prompt") or "").strip()
-    scene = _clean_prompt(prompt)
-    title = (post.get("image_title") or "").strip()
-    if not title:
-        first = re.split(r"(?<=[.;:])\s", scene, maxsplit=1)[0].rstrip(".;:")
-        title = first[:1].upper() + first[1:]
-        if len(title) > 100:
-            title = title[:100].rsplit(" ", 1)[0]
-    kws = [k.strip().lower() for k in re.split(r"[,;]", post.get("image_keywords") or "") if k.strip()]
-    if not kws:
-        words = re.findall(r"[a-zA-Z][a-zA-Z-]{2,}", scene.lower())
-        kws = [w for w in dict.fromkeys(words) if w not in STOP and w not in STYLE_WORDS]
-        base = ["south korea", "korea", "economy", "finance", "business", "editorial illustration"]
-        cat = post.get("category", "")
-        if "주식" in cat:
-            base[2:2] = ["stock market", "investment"]
-        if "가상자산" in cat:
-            base[2:2] = ["cryptocurrency", "digital assets"]
-        kws = list(dict.fromkeys(kws + base))
-    kws = kws[:49]
     return {
         "file": f"{post['id']}.jpg",
-        "title": title,
-        "description": scene or title,
-        "keywords": kws,
-        "creator": CREATOR,
         "ai_generated": True,
-        "digital_source_type": AI_SOURCE,
+        "tool": TOOL,
+        "prompt": (post.get("image_prompt") or "").strip(),
         "model": model,
         "created_at": created_at,
-        "adobe_category": str(post.get("image_category") or "3").strip() or "3",   # 3 = Business
-        "people": "아니오",
-        "tool": "openai-api",
+        "creator": CREATOR,
+        "digital_source_type": AI_SOURCE,
         "post_title_ko": post.get("title_ko", ""),
         "category": post.get("category", ""),
-        "prompt": prompt,
+        "meta_version": META_VERSION,
     }
 
 
 def _xmp(meta):
     e = lambda s: escape(str(s), {'"': "&quot;"})
     created = meta.get("created_at") or dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
-    bag = "".join(f"<rdf:li>{e(k)}</rdf:li>" for k in meta["keywords"])
     xml = (
-        '<?xpacket begin="﻿" id="W5M0MpCehiHzreSzNTczkc9d"?>'
+        '<?xpacket begin="\ufeff" id="W5M0MpCehiHzreSzNTczkc9d"?>'
         '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
         '<rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:xmp="http://ns.adobe.com/xap/1.0/"'
-        ' xmlns:photoshop="http://ns.adobe.com/photoshop/1.0/" xmlns:Iptc4xmpExt="http://iptc.org/std/Iptc4xmpExt/2008-02-29/"'
-        f' photoshop:Headline="{e(meta["title"])}" xmp:CreatorTool="{e("OpenAI " + str(meta.get("model") or ""))}"'
-        f' xmp:CreateDate="{e(created)}" Iptc4xmpExt:DigitalSourceType="{AI_SOURCE}">'
-        f'<dc:title><rdf:Alt><rdf:li xml:lang="x-default">{e(meta["title"])}</rdf:li></rdf:Alt></dc:title>'
-        f'<dc:description><rdf:Alt><rdf:li xml:lang="x-default">{e(meta["description"])}</rdf:li></rdf:Alt></dc:description>'
-        f'<dc:subject><rdf:Bag>{bag}</rdf:Bag></dc:subject>'
+        f' xmlns:Iptc4xmpExt="http://iptc.org/std/Iptc4xmpExt/2008-02-29/" xmlns:km="{NS}"'
+        f' xmp:CreatorTool="{e("OpenAI " + str(meta.get("model") or ""))}"'
+        f' xmp:CreateDate="{e(created)}" Iptc4xmpExt:DigitalSourceType="{AI_SOURCE}" km:MetaVersion="{META_VERSION}">'
         f'<dc:creator><rdf:Seq><rdf:li>{e(meta["creator"])}</rdf:li></rdf:Seq></dc:creator>'
         '</rdf:Description></rdf:RDF></x:xmpmeta><?xpacket end="w"?>'
     )
@@ -90,22 +58,17 @@ def _xmp(meta):
 def _exif(meta):
     from PIL import Image
     ex = Image.Exif()
-    ascii_ = lambda s: s.encode("ascii", "ignore").decode()
-    ex[0x010E] = ascii_(meta["title"])                       # ImageDescription
-    ex[0x013B] = meta["creator"]                             # Artist
-    ex[0x0131] = ascii_("OpenAI " + str(meta.get("model") or ""))  # Software
+    ex[0x013B] = meta["creator"]                                            # Artist
+    ex[0x0131] = ("OpenAI " + str(meta.get("model") or "")).encode("ascii", "ignore").decode()  # Software
     try:
         t = dt.datetime.fromisoformat(meta.get("created_at") or "")
-        ex[0x0132] = t.strftime("%Y:%m:%d %H:%M:%S")          # DateTime
+        ex[0x0132] = t.strftime("%Y:%m:%d %H:%M:%S")                        # DateTime
     except ValueError:
         pass
     u16 = lambda s: s.encode("utf-16-le") + b"\x00\x00"
-    ex[0x9C9B] = u16(meta["title"])                          # XPTitle (윈도)
-    ex[0x9C9F] = u16(meta["title"])                          # XPSubject
-    ex[0x9C9E] = u16(";".join(meta["keywords"]))             # XPKeywords
-    ex[0x9C9C] = u16("AI-generated image. " + meta["description"])  # XPComment
-    ex[0x9C9D] = u16(meta["creator"])                        # XPAuthor
-    return ex.tobytes()                                      # b"Exif\0\0" + TIFF
+    ex[0x9C9C] = u16("AI-generated image (OpenAI API)")                     # XPComment (윈도)
+    ex[0x9C9D] = u16(meta["creator"])                                       # XPAuthor (윈도)
+    return ex.tobytes()                                                     # b"Exif\0\0" + TIFF
 
 
 def embed(jpg, meta):
@@ -137,14 +100,14 @@ CSV_HEADER = ["파일명", "제목", "설명", "키워드", "AI생성", "생성�
 
 
 def to_csv(meta):
-    """사용자의 '생성된 사진/메타데이터.csv'와 같은 열 순서로 한 줄짜리 CSV를 만든다."""
+    """스톡 AI 스튜디오의 메타데이터.csv와 같은 열의 한 줄짜리 CSV(UTF-8 BOM). 이 앱만 아는 칸만 채운다."""
     buf = io.StringIO()
-    w = csv.writer(buf, lineterminator="\n")
+    w = csv.writer(buf, lineterminator="\r\n")
     w.writerow(CSV_HEADER)
-    w.writerow([meta["file"], meta["title"], meta["description"], ", ".join(meta["keywords"]), "예",
-                meta.get("tool", "openai-api"), meta.get("prompt", ""), meta.get("people", "아니오"), meta.get("adobe_category", "3")])
+    w.writerow([meta["file"], "", "", "", "예", meta.get("tool", TOOL), meta.get("prompt", ""), "", ""])
     return "\ufeff" + buf.getvalue()
 
 
 def has_meta(jpg):
-    return b"http://ns.adobe.com/xap/1.0/\x00" in jpg[:70000]
+    """지금 형식(META_VERSION)의 메타데이터가 들어 있는지."""
+    return f'km:MetaVersion="{META_VERSION}"'.encode() in jpg[:70000]
