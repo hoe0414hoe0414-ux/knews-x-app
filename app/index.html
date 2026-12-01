@@ -102,7 +102,7 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
 };
 let posts = [], images = {}, errors = {}, filter = "대기", built = "";
-const status = store.get("kx-status", {}), edits = store.get("kx-edits", {}), nolink = store.get("kx-nolink", {});
+const status = store.get("kx-status", {}), edits = store.get("kx-edits", {}), withlink = store.get("kx-withlink", {});
 const blobs = new Map(), pngs = new Map();
 
 function weight(t) {
@@ -111,7 +111,8 @@ function weight(t) {
   return n;
 }
 const textOf = p => edits[p.id] ?? p.post_en ?? "";
-const linkOn = p => !nolink[p.id] && https(p.link);
+// 원문 링크는 기본으로 넣지 않는다 (링크 카드에 한국어 제목·남의 사진이 뜨고, 링크 글은 노출이 줄 수 있음)
+const linkOn = p => !!withlink[p.id] && https(p.link);
 const full = p => textOf(p) + (linkOn(p) ? "\n\n" + p.link : "");
 const total = p => weight(textOf(p)) + (linkOn(p) ? 25 : 0);
 const stOf = p => status[p.id] || "대기";
@@ -144,7 +145,7 @@ function card(p) {
     <div class="check ${one ? "one" : ""}">${esc(p.check || "교차 확인 메모 없음")}</div>
     <textarea data-id="${esc(p.id)}" aria-label="영문 게시글">${esc(textOf(p))}</textarea>
     <div class="meter"><div class="track"><div class="fill" data-fill="${esc(p.id)}"></div></div><span class="count" data-count="${esc(p.id)}"></span></div>
-    <label class="opt"><input type="checkbox" data-link="${esc(p.id)}" ${linkOn(p) ? "checked" : ""} ${https(p.link) ? "" : "disabled"}> 원문 링크 붙이기</label>
+    <label class="opt"><input type="checkbox" data-link="${esc(p.id)}" ${linkOn(p) ? "checked" : ""} ${https(p.link) ? "" : "disabled"}> 원문 링크 붙이기 (권장 안 함: 한국어 기사 카드가 붙어요)</label>
     <button class="btn send" data-act="sched" data-id="${esc(p.id)}">X에 예약하기${p.x_time ? " · " + esc(ampm(p.x_time)) : ""}</button>
     <p class="hint">누르면 글이 들어간 X 글쓰기 창이 Chrome에서 열려요${img ? ". 사진은 휴대폰에 저장하지 않고 복사만 해요" : ""}. 거기서 ${img ? "글 칸을 <b>길게 눌러 붙여넣기</b>(사진이 붙음) → " : ""}<b>📅</b> → 오늘 <b>${p.x_time ? esc(ampm(p.x_time)) : "원하는 시각"}</b> → <b>Confirm</b> → <b>Schedule</b></p>
     <button class="btn" data-act="share" data-id="${esc(p.id)}">${img ? "지금 X에 올리기 · 사진+글" : "지금 X에 올리기 · X 앱 바로 열림"}</button>
@@ -330,7 +331,7 @@ async function share(p) {
 $("list").addEventListener("input", ev => {
   const id = ev.target.dataset.id || ev.target.dataset.link; const p = posts.find(x => x.id === id); if (!p) return;
   if (ev.target.tagName === "TEXTAREA") { edits[id] = ev.target.value; store.set("kx-edits", edits); }
-  if (ev.target.type === "checkbox") { if (ev.target.checked) delete nolink[id]; else nolink[id] = true; store.set("kx-nolink", nolink); }
+  if (ev.target.type === "checkbox") { if (ev.target.checked) withlink[id] = true; else delete withlink[id]; store.set("kx-withlink", withlink); }
   meter(p);
 });
 $("list").addEventListener("click", async ev => {
