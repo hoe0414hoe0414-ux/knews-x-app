@@ -147,8 +147,8 @@ function card(p) {
     <label class="opt"><input type="checkbox" data-link="${esc(p.id)}" ${linkOn(p) ? "checked" : ""} ${https(p.link) ? "" : "disabled"}> 원문 링크 붙이기</label>
     <button class="btn send" data-act="sched" data-id="${esc(p.id)}">X에 예약하기${p.x_time ? " · " + esc(ampm(p.x_time)) : ""}</button>
     <p class="hint">누르면 글이 들어간 X 글쓰기 창이 Chrome에서 열려요${img ? ". 사진은 휴대폰에 저장하지 않고 복사만 해요" : ""}. 거기서 ${img ? "글 칸을 <b>길게 눌러 붙여넣기</b>(사진이 붙음) → " : ""}<b>📅</b> → 오늘 <b>${p.x_time ? esc(ampm(p.x_time)) : "원하는 시각"}</b> → <b>Confirm</b> → <b>Schedule</b></p>
-    <div class="row">
-      <button class="btn" data-act="share" data-id="${esc(p.id)}">지금 올리기</button>
+    <button class="btn" data-act="share" data-id="${esc(p.id)}">${img ? "지금 X에 올리기 · 사진+글" : "지금 X에 올리기 · X 앱 바로 열림"}</button>
+    <div class="row" style="grid-template-columns:1fr 1fr">
       <button class="btn" data-act="copy" data-id="${esc(p.id)}">글 복사</button>
       ${https(p.link) ? `<a class="btn" href="${esc(p.link)}" target="_blank" rel="noopener">원문</a>` : `<span></span>`}
     </div>
@@ -208,7 +208,7 @@ async function prune() {
 }
 async function prefetch(p) {
   const img = imgOf(p);
-  if (!img || blobs.has(p.id) || stOf(p) !== "대기") return;
+  if (!img || blobs.has(p.id)) return;
   try {
     const r = await fetch(img); if (!r.ok) return;
     const b = await r.blob();
@@ -307,20 +307,24 @@ function saveFile(p) {
   toast("사진을 휴대폰 '다운로드'에 저장했어요. 이 파일은 직접 지워야 해요.");
 }
 async function share(p) {
-  const text = full(p);
+  const text = full(p), img = imgOf(p);
   try { navigator.clipboard && navigator.clipboard.writeText(text).catch(() => {}); } catch (e) {}
-  const file = blobs.get(p.id);
+  // 사진 없는 글: 공유 창 없이 X 앱이 바로 열리고 글이 들어가 있다
+  if (!img) { location.href = intent(p); toast("X 앱에서 'Post(게시하기)'를 누르세요."); return; }
+  // 사진 있는 글: 사진과 글을 함께 넘기려면 안드로이드 공유 창을 거쳐야 한다 (웹앱은 X 앱을 직접 지정할 수 없음)
+  let file = blobs.get(p.id);
+  if (!file) {
+    try { const r = await fetch(img); if (r.ok) { file = new File([await r.blob()], p.id + ".jpg", { type: "image/jpeg" }); blobs.set(p.id, file); } } catch (e) {}
+  }
   try {
     if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
       await navigator.share({ files: [file], text });
-      toast("X에서 올린 뒤 '게시 완료'를 눌러 주세요. 글이 빠졌으면 붙여넣기 하세요.");
+      toast("X에서 'Post(게시하기)'를 누르세요. 글이 빠졌으면 붙여넣기 하세요.");
       return;
     }
-    if (navigator.share) { await navigator.share({ text }); toast("X에서 올린 뒤 '게시 완료'를 눌러 주세요."); return; }
-  } catch (e) {
-    if (e && e.name === "AbortError") return;
-  }
+  } catch (e) { if (e && e.name === "AbortError") return; }
   location.href = intent(p);
+  toast("사진을 못 불러와 글만 X로 보냈어요.");
 }
 
 $("list").addEventListener("input", ev => {
