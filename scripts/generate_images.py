@@ -6,8 +6,7 @@
 - 사진은 main 브랜치가 아니라 images 브랜치에 따로 보관한다 (저장소 용량 관리).
 - 오래된 사진(KEEP_DAYS 일 초과)은 지운다.
 - 하루(한국 날짜)에 새로 만드는 사진은 MAX_PER_DAY 장까지만 (사용자 원칙: 하루 최대 2장, 순위 1·2위 글).
-- 사진마다 AI 생성 표시를 JPG 안에 넣고, 스톡 AI 스튜디오의 메타데이터.csv 형식 한 줄(images/<id>.csv)과
-  images/<id>.json 을 남긴다. 자세한 규칙은 scripts/image_meta.py 맨 위.
+- 사진마다 AI 생성 표시를 JPG 안에 넣고 images/<id>.json 을 남긴다. 사진은 SNS용(1200×800)이고 스톡 사이트에는 올리지 않는다.
 
 필요한 환경 변수
   OPENAI_API_KEY      GitHub 저장소 Secret
@@ -179,27 +178,23 @@ def main():
             jpg = image_meta.embed(jpg, meta)
             (IMG_DIR / name).write_bytes(jpg)
             (IMG_DIR / f"{p['id']}.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
-            (IMG_DIR / f"{p['id']}.csv").write_bytes(image_meta.to_csv(meta).encode("utf-8"))
             index["images"][p["id"]] = {"file": f"images/{name}", "model": model, "created_at": created}
             index["errors"].pop(p["id"], None)
             made += 1
             print(f"[완료] {p['id']} ({model}, {len(jpg)//1024} KB)")
 
-    # 예전 형식의 메타데이터가 든 사진(제목·키워드를 JPG에 넣던 것)은 지금 형식으로 다시 넣는다
+    # 예전 형식의 메타데이터가 든 사진(제목·키워드를 JPG에 넣던 것)은 지금 형식으로 다시 넣고, 쓰지 않는 CSV는 지운다
     by_id = {p.get("id"): p for p in posts}
+    for f in IMG_DIR.glob("*.csv"):
+        f.unlink()
     for pid, v in index["images"].items():
         f = IMG_DIR / v["file"].split("/")[-1]
-        if not f.exists() or pid not in by_id:
+        if not f.exists() or pid not in by_id or image_meta.has_meta(f.read_bytes()):
             continue
         meta = image_meta.build_meta(by_id[pid], v.get("model"), v.get("created_at"))
-        text = image_meta.to_csv(meta)
-        side = f.with_suffix(".csv")
-        if image_meta.has_meta(f.read_bytes()) and side.exists() and side.read_bytes() == text.encode("utf-8"):
-            continue
         f.write_bytes(image_meta.embed(f.read_bytes(), meta))
         f.with_suffix(".json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
-        side.write_bytes(text.encode("utf-8"))
-        print(f"[메타데이터] {pid}: 스톡 AI 스튜디오 형식으로 다시 넣음")
+        print(f"[메타데이터] {pid}: AI 표시 형식으로 다시 넣음")
 
     index["updated_at"] = now.isoformat(timespec="minutes")
     INDEX.write_text(json.dumps(index, ensure_ascii=False, indent=1), encoding="utf-8")

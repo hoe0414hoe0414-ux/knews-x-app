@@ -1,23 +1,15 @@
-"""생성한 사진에 메타데이터를 넣는다.
+"""생성한 사진에 AI 생성 표시를 넣는다.
 
-스톡 사진 정보의 기준은 사용자의 '스톡 AI 스튜디오'(저장소 picture-upload-program)의 메타데이터.csv다.
-- <id>.csv: 메타데이터.csv와 같은 열의 한 줄. 이 앱만 아는 칸(AI생성·생성도구·프롬프트)만 채운다.
-  제목·설명·키워드·인물포함·Adobe카테고리는 비워 두어 스톡 AI 스튜디오의 AI 자동 입력이 사진을 보고 채우게 한다.
-  뉴스 내용(시장 반등, 수출 기록 등)이 키워드에 들어가면 Adobe의 '실제 뉴스 사건 암시 금지'와
-  '사진에 없는 주장 금지'(사용자의 반려 줄이기 규칙)에 걸리기 때문이다.
-  스톡 AI 스튜디오가 드라이브에서 이 파일을 메타데이터.csv에 합친 뒤 휴지통으로 보낸다.
-- JPG 안에는 AI 생성 표시(IPTC DigitalSourceType = trainedAlgorithmicMedia)와 만든 사람·도구만 넣는다.
-  제목·키워드는 넣지 않는다. 스톡 AI 스튜디오가 업로드 묶음을 만들 때 메타데이터.csv 값을 IPTC로 넣는데,
-  다른 값이 XMP에 남아 있으면 스톡 사이트가 어느 쪽을 읽을지 알 수 없다.
+사진은 SNS(X·Threads·Facebook) 게시용으로만 쓴다. 스톡 사이트에는 올리지 않고
+Google Drive 스톡 사진 폴더에도 넣지 않는다 (2026-12-02 사용자 결정, 해상도 1200×800 유지).
+JPG 안에는 AI 생성 표시(IPTC DigitalSourceType = trainedAlgorithmicMedia)와 만든 사람·도구만 넣는다.
 """
-import csv
 import datetime as dt
-import io
 import struct
 from xml.sax.saxutils import escape
 
 CREATOR = "K-Moneyman"
-TOOL = "openai-api"            # 스톡 AI 스튜디오의 [ai_tools] allowed 값
+TOOL = "openai-api"
 AI_SOURCE = "http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia"
 META_VERSION = "2"             # 바꾸면 이미 만든 사진에도 다시 넣는다
 NS = "https://hoe0414hoe0414-ux.github.io/knews-x-app/ns/1.0/"
@@ -94,18 +86,6 @@ def embed(jpg, meta):
     app0 = [s for s in head if s[1] == 0xE0]
     others = [s for s in head if s[1] != 0xE0]
     return b"\xff\xd8" + b"".join(app0) + exif + xmp + b"".join(others) + rest
-
-
-CSV_HEADER = ["파일명", "제목", "설명", "키워드", "AI생성", "생성도구", "프롬프트", "인물포함", "Adobe카테고리"]
-
-
-def to_csv(meta):
-    """스톡 AI 스튜디오의 메타데이터.csv와 같은 열의 한 줄짜리 CSV(UTF-8 BOM). 이 앱만 아는 칸만 채운다."""
-    buf = io.StringIO()
-    w = csv.writer(buf, lineterminator="\r\n")
-    w.writerow(CSV_HEADER)
-    w.writerow([meta["file"], "", "", "", "예", meta.get("tool", TOOL), meta.get("prompt", ""), "", ""])
-    return "\ufeff" + buf.getvalue()
 
 
 def has_meta(jpg):
