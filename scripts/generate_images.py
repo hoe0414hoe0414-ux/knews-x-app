@@ -6,6 +6,7 @@
 - 사진은 main 브랜치가 아니라 images 브랜치에 따로 보관한다 (저장소 용량 관리).
 - 오래된 사진(KEEP_DAYS 일 초과)은 지운다.
 - 하루(한국 날짜)에 새로 만드는 사진은 MAX_PER_DAY 장까지만 (사용자 원칙: 하루 최대 2장, 순위 1·2위 글).
+- 사진마다 메타데이터(제목·설명·키워드·AI 생성 표시)를 JPG 안에 넣고, images/<id>.json 으로도 남긴다.
 
 필요한 환경 변수
   OPENAI_API_KEY      GitHub 저장소 Secret
@@ -21,6 +22,8 @@ import sys
 import time
 import urllib.error
 import urllib.request
+
+import image_meta
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 POSTS = ROOT / "data" / "posts.json"
@@ -129,6 +132,7 @@ def main():
         if pid not in keep_ids:
             f = IMG_DIR / index["images"][pid]["file"].split("/")[-1]
             f.unlink(missing_ok=True)
+            f.with_suffix(".json").unlink(missing_ok=True)
             del index["images"][pid]
     for pid in list(index["errors"]):
         if pid not in keep_ids:
@@ -168,11 +172,30 @@ def main():
                 print(f"[실패] {p['id']}: {e}")
                 continue
             name = f"{p['id']}.jpg"
+            created = now.isoformat(timespec="minutes")
+            meta = image_meta.build_meta(p, model, created)
+            jpg = image_meta.embed(jpg, meta)
             (IMG_DIR / name).write_bytes(jpg)
-            index["images"][p["id"]] = {"file": f"images/{name}", "model": model, "created_at": now.isoformat(timespec="minutes")}
+            (IMG_DIR / f"{p['id']}.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
+            index["images"][p["id"]] = {"file": f"images/{name}", "model": model, "created_at": created}
             index["errors"].pop(p["id"], None)
             made += 1
             print(f"[완료] {p['id']} ({model}, {len(jpg)//1024} KB)")
+
+    # 메타데이터가 없는 사진(예전에 만든 것)에 채워 넣기, 시트에서 사진 제목·키워드가 바뀌면 다시 넣기
+    by_id = {p.get("id"): p for p in posts}
+    for pid, v in index["images"].items():
+        f = IMG_DIR / v["file"].split("/")[-1]
+        side = f.with_suffix(".json")
+        if not f.exists() or pid not in by_id:
+            continue
+        meta = image_meta.build_meta(by_id[pid], v.get("model"), v.get("created_at"))
+        old = load_json(side, None)
+        if old and image_meta.has_meta(f.read_bytes()) and {k: old.get(k) for k in ("title", "keywords")} == {k: meta[k] for k in ("title", "keywords")}:
+            continue
+        f.write_bytes(image_meta.embed(f.read_bytes(), meta))
+        side.write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
+        print(f"[메타데이터] {pid}: {meta['title']} / 키워드 {len(meta['keywords'])}개")
 
     index["updated_at"] = now.isoformat(timespec="minutes")
     INDEX.write_text(json.dumps(index, ensure_ascii=False, indent=1), encoding="utf-8")
