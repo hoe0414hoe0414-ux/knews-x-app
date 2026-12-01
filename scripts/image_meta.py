@@ -1,9 +1,10 @@
 """생성한 사진에 메타데이터를 넣는다.
 
 - JPG 안에 EXIF(윈도 탐색기 '자세히' 탭에 보임)와 XMP(Adobe 프로그램·스톡 사이트가 읽음)를 함께 넣는다.
-- 같은 내용을 <id>.json 파일로도 남긴다 (Google Drive에서 바로 열어 볼 수 있게).
+- 같은 내용을 <id>.json, 그리고 사용자의 스톡 업로더 '메타데이터.csv'와 같은 열 형식의 <id>.csv 로도 남긴다.
 - AI로 만든 사진이라는 표시(IPTC DigitalSourceType = trainedAlgorithmicMedia)를 넣는다.
 """
+import csv
 import datetime as dt
 import io
 import re
@@ -57,6 +58,9 @@ def build_meta(post, model, created_at):
         "digital_source_type": AI_SOURCE,
         "model": model,
         "created_at": created_at,
+        "adobe_category": str(post.get("image_category") or "3").strip() or "3",   # 3 = Business
+        "people": "아니오",
+        "tool": "openai-api",
         "post_title_ko": post.get("title_ko", ""),
         "category": post.get("category", ""),
         "prompt": prompt,
@@ -127,6 +131,19 @@ def embed(jpg, meta):
     app0 = [s for s in head if s[1] == 0xE0]
     others = [s for s in head if s[1] != 0xE0]
     return b"\xff\xd8" + b"".join(app0) + exif + xmp + b"".join(others) + rest
+
+
+CSV_HEADER = ["파일명", "제목", "설명", "키워드", "AI생성", "생성도구", "프롬프트", "인물포함", "Adobe카테고리"]
+
+
+def to_csv(meta):
+    """사용자의 '생성된 사진/메타데이터.csv'와 같은 열 순서로 한 줄짜리 CSV를 만든다."""
+    buf = io.StringIO()
+    w = csv.writer(buf, lineterminator="\n")
+    w.writerow(CSV_HEADER)
+    w.writerow([meta["file"], meta["title"], meta["description"], ", ".join(meta["keywords"]), "예",
+                meta.get("tool", "openai-api"), meta.get("prompt", ""), meta.get("people", "아니오"), meta.get("adobe_category", "3")])
+    return "\ufeff" + buf.getvalue()
 
 
 def has_meta(jpg):

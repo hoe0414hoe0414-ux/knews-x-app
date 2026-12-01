@@ -133,6 +133,7 @@ def main():
             f = IMG_DIR / index["images"][pid]["file"].split("/")[-1]
             f.unlink(missing_ok=True)
             f.with_suffix(".json").unlink(missing_ok=True)
+            f.with_suffix(".csv").unlink(missing_ok=True)
             del index["images"][pid]
     for pid in list(index["errors"]):
         if pid not in keep_ids:
@@ -177,6 +178,7 @@ def main():
             jpg = image_meta.embed(jpg, meta)
             (IMG_DIR / name).write_bytes(jpg)
             (IMG_DIR / f"{p['id']}.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
+            (IMG_DIR / f"{p['id']}.csv").write_text(image_meta.to_csv(meta), encoding="utf-8")
             index["images"][p["id"]] = {"file": f"images/{name}", "model": model, "created_at": created}
             index["errors"].pop(p["id"], None)
             made += 1
@@ -191,10 +193,12 @@ def main():
             continue
         meta = image_meta.build_meta(by_id[pid], v.get("model"), v.get("created_at"))
         old = load_json(side, None)
-        if old and image_meta.has_meta(f.read_bytes()) and {k: old.get(k) for k in ("title", "keywords")} == {k: meta[k] for k in ("title", "keywords")}:
+        same = old and {k: old.get(k) for k in ("title", "keywords", "adobe_category")} == {k: meta[k] for k in ("title", "keywords", "adobe_category")}
+        if same and image_meta.has_meta(f.read_bytes()) and f.with_suffix(".csv").exists():
             continue
         f.write_bytes(image_meta.embed(f.read_bytes(), meta))
         side.write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
+        f.with_suffix(".csv").write_text(image_meta.to_csv(meta), encoding="utf-8")
         print(f"[메타데이터] {pid}: {meta['title']} / 키워드 {len(meta['keywords'])}개")
 
     index["updated_at"] = now.isoformat(timespec="minutes")
