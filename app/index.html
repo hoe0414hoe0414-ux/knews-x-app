@@ -182,10 +182,10 @@ function render() {
   let html = "", last = "";
   if (top.length) html += `<div class="day">오늘 X에 올릴 글 · 20분 간격 · 위에서부터 차례로 예약</div>` + top.map(card).join("");
   if (rest.length) {
-    html += `<div class="day">${posts.some(p => p.rank) ? "예비 후보 (순위 밖 · 순위 글에 문제가 있을 때만)" : "후보 · 오늘 올릴 4건은 16:10쯤 정해져요"}</div>`;
+    html += `<div class="day">${posts.some(p => p.rank) ? "예비 후보 (순위 밖 · 순위 글에 문제가 있을 때만)" : "후보 · 오늘 올릴 4건은 16:30쯤 정해져요"}</div>`;
     for (const p of rest) { const d = dayLabel(p.created_at); if (top.length === 0 && d !== last) { html += `<div class="day">${esc(d)}</div>`; last = d; } html += card(p); }
   }
-  if (!shown.length) html = `<div class="empty">${filter === "대기" ? "점검할 글이 없어요. 한국 시간 08:40, 11:40, 15:40에 새 글이 들어오고, 16:10쯤 오늘 올릴 4건이 정해져요." : "이 목록은 비어 있어요."}</div>`;
+  if (!shown.length) html = `<div class="empty">${filter === "대기" ? "점검할 글이 없어요. 한국 시간 09:05, 12:05, 16:05에 새 글이 들어오고, 16:30쯤 오늘 올릴 4건이 정해져요." : "이 목록은 비어 있어요."}</div>`;
   html += `<p class="foot">${built ? "마지막 업데이트 " + esc(built) : ""}</p>`;
   $("list").innerHTML = html;
   shown.forEach(meter);
@@ -219,7 +219,7 @@ async function prefetch(p) {
 }
 // ── Google 시트를 앱이 직접 읽는다 (GitHub 자동 실행이 멈춰도 글은 바로 보이게) ──
 const SHEET_URL = "https://docs.google.com/spreadsheets/d/1Uc0blmL9mzf9QjFN7qOvOAe7kz1q2b5v9MQMhb_o6tM/gviz/tq?tqx=out:csv&headers=1&gid=0";
-const PLAN = { 1: [["X", "Threads", "Facebook"], "16:30"], 2: [["X", "Threads", "Facebook"], "16:50"], 3: [["X", "Threads"], "17:10"], 4: [["X"], "17:30"] };
+const PLAN = { 1: [["X", "Threads", "Facebook"], "16:50"], 2: [["X", "Threads", "Facebook"], "17:10"], 3: [["X", "Threads"], "17:30"], 4: [["X"], "17:50"] };
 function parseCSV(t) {
   const rows = []; let row = [], f = "", q = false;
   for (let i = 0; i < t.length; i++) {
