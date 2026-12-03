@@ -53,7 +53,7 @@
 
 ## 4. Buffer에 예약
 - create_post: channelId(위 값), text = L열(Threads) 또는 M열(Facebook) 그대로, mode = "customScheduled", dueAt = 1번 표의 시각, schedulingType = "automatic". 사진이 있으면 assets에 image로 넣는다.
-- Threads metadata: {"threads": {"type": "post", "topic": "Stocks"}} (가상자산 글은 "Crypto". 주식·가상자산이 섞인 글도 "Stocks". 사용자 결정(12/2): 검색량 기준으로 정함 — 미국 월간 검색 stocks 67.3만 vs investing 16.5만)
+- Threads metadata: {"threads": {"type": "post", "topic": "Investing"}} (가상자산 글은 "Crypto". 주식·가상자산이 섞인 글도 "Investing". 사용자 결정(2026-12-03): 2026-12-04부터 주식 글의 주제를 Stocks 대신 Investing으로 한다)
 - Facebook metadata: {"facebook": {"type": "post"}}
 - 사진 때문에 거절되면 사진 없이 한 번 더 예약한다. 그래도 안 되면 이유를 정리에 적는다.
 - Buffer 무료 플랜 한도로 거절되면 거기서 멈추고 정리에 적는다.

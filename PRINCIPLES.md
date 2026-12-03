@@ -125,7 +125,7 @@ Why it matters: [해외 투자자 입장에서 의미 한 줄]
 ```
 
 - 질문은 의견이나 경험을 묻는다(예: "Would this change how you see Korean stocks?"). 사라·팔라 같은 권유가 되면 안 된다.
-- 해시태그 없음. 주제 태그는 Buffer에서 붙인다(주식 Stocks, 가상자산 Crypto, 둘 다 Investing).
+- 해시태그 없음. 주제 태그는 Buffer에서 붙인다(주식 Investing, 가상자산 Crypto, 둘 다 Investing. 2026-12-04부터, 사용자 결정).
 - 이모지는 🇰🇷 포함 최대 2개.
 
 ### Facebook 페이지 (영문 400자 이하, 본문 링크 없음)
