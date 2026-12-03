@@ -95,7 +95,14 @@
 - 공통 금지: 매수·매도·보유 권유, 목표가, 가격 전망, "opportunity", "BREAKING", "JUST IN", 과장·감탄. 시세 숫자에는 "as of Seoul close" 또는 "as of HH:MM KST". 영국식 철자로 통일.
 
 ## 6. 사진 프롬프트 (1·2위만, 하루 최대 2장)
-- J: 깔끔한 에디토리얼 일러스트, 가로형, 글의 핵심 장면 한 가지. 실존 인물 얼굴, 로고·브랜드명·티커·코인 로고, 숫자·차트 수치, 이미지 속 글자 금지. 끝에 "no text, no logos, no real people". 사진은 SNS 게시용으로만 쓴다.
+사용자 요청(2026-12-04): 사진은 한눈에 무슨 뉴스인지 보이게, 더 직관적이고 강렬하게 만든다. 기업은 사실적으로, 주가 흐름은 직설적으로 보여 준다.
+- J(영문)는 아래 네 부분을 이어 한 문단으로 쓴다.
+  1. 시작: "Photorealistic editorial news image, landscape 3:2, cinematic dramatic lighting, high contrast, sharp focus."
+  2. 주인공(사실적으로): 그 기업·업종의 실제 제품이나 현장을 구체적으로 쓴다. 예: 삼성전자·SK하이닉스 → 클린룸 속 실리콘 웨이퍼와 적층 메모리 칩 클로즈업 / 조선 → 거대한 LNG 운반선이 떠 있는 조선소 도크 / 방산 → 시험장의 자주포·전차 / 자동차 → 조립 라인 위 새 전기차 / 2차전지 → 원통형 배터리 셀 더미 / 원전·전력기기 → 원전 냉각탑이나 대형 변압기 / 코스피·외국인 매매 → 밤의 서울 여의도 금융가 고층 빌딩과 거대한 시세 전광판 / 원화·금리 → 원화 지폐 더미 / 가상자산 → 로고 없는 금빛 동전 더미.
+  3. 주가 흐름(직설적으로): 기사 숫자가 오름이면 "a huge glowing green arrow surging upward" 또는 "a steep rising green candlestick chart line", 내림이면 "a huge glowing red arrow plunging downward" 또는 "a steep falling red candlestick chart line"을 주인공 뒤나 위에 크게 넣는다. 색은 유럽 독자 기준(초록 = 상승, 빨강 = 하락). surging·plunging·steep 같은 강한 말은 하루 ±3% 이상(가상자산 ±5% 이상)이거나 사상 최고·최저일 때만 쓰고, 그보다 작으면 "rising"·"falling"만 쓴다. 오름·내림이 분명한 숫자가 없는 뉴스(정책·제도·계약 등)는 화살표·차트를 넣지 않고 주인공 장면만 강렬하게 보여 준다.
+  4. 끝: "No text, no letters, no numbers, no axis labels, no logos, no brand names, no real people."
+- 금지: 실존 인물 얼굴, 회사 로고·브랜드명·티커·코인 로고, 숫자·가격·축 눈금, 이미지 속 글자, 실제로 일어나지 않은 사건 장면(화재·사고·시위·회의 등)을 사진처럼 꾸미기, 기사와 반대 방향이거나 기사보다 과장된 흐름.
+- 사진은 SNS 게시용으로만 쓴다.
 - K: "https://hoe0414hoe0414-ux.github.io/knews-x-app/data/images/<id>.jpg". id = 이번 실행 A열 시각을 YYYYMMDD-HHMM으로 + 순위 두 자리(7단계에서 순위 순서대로 넣으므로 1위는 -01, 2위는 -02. 예: 20261203-1600-01).
 - 3~5위는 J·K를 비운다.
 

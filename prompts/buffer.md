@@ -43,7 +43,7 @@
 
 ### 3-2. 비상: Higgsfield 크레딧으로 만들기 (16:40까지 3-1 사진이 없는 1·2위 글만)
 1. Higgsfield balance로 남은 크레딧을 확인한다. estimate_image_cost(model "gpt_image_2", aspect_ratio "3:2", resolution "1k", quality "low"; 2026-12-02 기준 장당 0.5크레딧)로 필요한 양을 확인해, 크레딧이 모자라면 Higgsfield를 쓰지 않고 그 글은 사진 없이 올린다. 크레딧을 다 쓴 뒤로는 ChatGPT API 사진만 쓴다. 충전·플랜 업그레이드·결제는 절대 하지 않는다.
-2. 프롬프트: 그 행 J열이 있으면 그대로 쓴다. 비어 있으면 원칙에 맞게 직접 쓴다 — "Clean editorial illustration, landscape format. " + 글의 핵심 장면 한 가지 + " Muted navy, slate and warm amber palette, minimal flat style with gentle texture. no text, no logos, no real people". 실존 인물 얼굴, 로고·브랜드명·티커·코인 로고, 숫자·차트 수치, 이미지 속 글자 금지.
+2. 프롬프트: 그 행 J열이 있으면 그대로 쓴다. 비어 있으면 수집 작업의 사진 규칙(2026-12-04 사용자 요청: 직관적이고 강렬하게, 기업은 사실적으로, 주가 흐름은 직설적으로)대로 직접 쓴다 — "Photorealistic editorial news image, landscape 3:2, cinematic dramatic lighting, high contrast, sharp focus. " + 그 기업·업종의 실제 제품이나 현장을 사실적으로 한 장면 + (글의 숫자가 오름이면 "a huge glowing green arrow rising upward", 내림이면 "a huge glowing red arrow falling downward"를 뒤에 크게. 방향이 분명한 숫자가 없으면 넣지 않음) + " No text, no letters, no numbers, no axis labels, no logos, no brand names, no real people." 실존 인물 얼굴, 로고·브랜드명·티커·코인 로고, 숫자·차트 수치, 이미지 속 글자, 실제로 일어나지 않은 사건 장면, 기사와 반대 방향 흐름 금지.
 3. generate_image_batch로 위 설정(model gpt_image_2, 3:2, 1k, low)으로 한 번에 한 장씩 만든다(무료 플랜은 동시 1건). jobs_wait로 끝날 때까지 기다린 뒤 결과의 result_url을 사진 주소로 쓴다. 이미지 표시 위젯(show_generation_by_ids 등)은 열지 않는다.
 4. 생성이 실패하면 다시 시도하지 않고 그 글은 사진 없이 올린다.
 
