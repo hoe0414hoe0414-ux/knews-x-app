@@ -39,7 +39,7 @@
 - 작업 폴더(pwd) 아래에 `git clone --depth 1 --branch images https://github.com/hoe0414hoe0414-ux/knews-x-app kimg` 로 받는다. (github.io 주소는 이 환경에서 열리지 않으니 쓰지 않는다.)
 - 1·2위 글의 K열 URL 끝 파일 이름에서 id를 얻고(예: 20261201-1540-03), kimg/images/<id>.jpg 가 있으면 사진 주소는 https://raw.githubusercontent.com/hoe0414hoe0414-ux/knews-x-app/images/images/<id>.jpg 로 쓴다.
 - K열이 있는 1·2위 글의 사진이 아직 없으면 먼저 GitHub의 사진 생성을 깨운다(GitHub 예약 실행이 자주 빠지기 때문): Claude_Code_Remote 연결 도구의 add_repo를 owner "hoe0414hoe0414-ux", repo "knews-x-app", access "push"로 부른다(저장소를 미리 확인하지 말고 바로 부른다, clone은 필요 없다). `gh run list -R hoe0414hoe0414-ux/knews-x-app -L 5 --json event,createdAt,status`로 최근 20분 안에 시작됐거나 진행 중인 실행이 있는지 보고, 없으면 `gh workflow run build.yml -R hoe0414hoe0414-ux/knews-x-app --ref main`을 한 번만 실행한다. .github/workflows/build.yml과 저장소 파일은 절대 고치지 않는다. 실패해도 다시 시도하지 않고 오류를 정리에 적는다.
-- 그 뒤 1·2위 사진이 아직 없으면 2분마다 `rm -rf kimg && git clone --depth 1 --branch images https://github.com/hoe0414hoe0414-ux/knews-x-app kimg` 로 다시 받아 확인하며 한국 시간 16:40까지만 기다린다. (K열이 비어 있는 글, 예: 순위가 없어 직접 고른 글은 기다리지 않고 바로 3-2로 간다.)
+- 그 뒤 1·2위 사진이 아직 없으면 5분마다 `rm -rf kimg && git clone --depth 1 --branch images https://github.com/hoe0414hoe0414-ux/knews-x-app kimg` 로 다시 받아 확인하며 한국 시간 16:40까지만 기다린다(확인 간격 5분은 2026-12-03 사용자 결정). (K열이 비어 있는 글, 예: 순위가 없어 직접 고른 글은 기다리지 않고 바로 3-2로 간다.)
 
 ### 3-2. 비상: Higgsfield 크레딧으로 만들기 (16:40까지 3-1 사진이 없는 1·2위 글만)
 1. Higgsfield balance로 남은 크레딧을 확인한다. estimate_image_cost(model "gpt_image_2", aspect_ratio "3:2", resolution "1k", quality "low"; 2026-12-02 기준 장당 0.5크레딧)로 필요한 양을 확인해, 크레딧이 모자라면 Higgsfield를 쓰지 않고 그 글은 사진 없이 올린다. 크레딧을 다 쓴 뒤로는 ChatGPT API 사진만 쓴다. 충전·플랜 업그레이드·결제는 절대 하지 않는다.

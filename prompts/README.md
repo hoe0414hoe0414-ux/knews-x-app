@@ -5,7 +5,9 @@
 
 | 파일 | 예약 작업 | 언제 (한국 시간) |
 |---|---|---|
-| `collect.md` | K주식·코인 영문 요약 수집 | 매일 08:45, 11:45, 15:45 (15:45에 순위 결정 → GitHub 사진 생성 실행) |
+| `collect.md` | K주식·코인 영문 요약 수집 | 매일 11:45, 15:45 (15:45에 순위 결정 → GitHub 사진 생성 실행) |
 | `buffer.md` | K-Moneyman Threads·Facebook 자동 예약 | 매일 16:25 (사진 없으면 GitHub 사진 생성을 한 번 더 실행, 16:40까지 없으면 Higgsfield) |
+
+모델 (2026-12-03 사용자 결정): 두 작업 모두 Sonnet 5.5로 돌고, 수집 작업의 본문 글(C·D·E·L·M)만 Opus 5.5 하위 에이전트가 쓴다.
 
 비밀번호·API 키는 여기에 없다. OpenAI 키는 GitHub Secrets(`OPENAI_API_KEY`)에만 있다.
