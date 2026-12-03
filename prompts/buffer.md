@@ -1,0 +1,66 @@
+한국 주식·가상자산 글 중 오늘 순위가 정해진 것을 Buffer의 Threads와 Facebook 페이지에 **유럽 아침 시간으로 자동 예약**하는 작업이다. X에는 아무것도 하지 않는다(X는 사용자가 휴대폰에서 직접 올린다). Google 시트는 읽기만 하고 고치지 않는다. 사진은 SNS 게시용으로만 쓰고 Google Drive(스톡 사진 폴더)에는 넣지 않는다(2026-12-02 사용자 결정).
+
+## 고정값
+- Buffer 조직 "My organization": organizationId 6b0c57211e47fc8021ad71e9
+- Threads(kmoneyman_kr): channelId 6b0c5eef8541f09ecbe7281f
+- Facebook 페이지(K-moneyman): channelId 6b0c5f7d8541f09ecbe72e34
+- Google 시트: ID 1Uc0blmL9mzf9QjFN7qOvOAe7kz1q2b5v9MQMhb_o6tM, 탭 '뉴스', 범위 '뉴스'!A:P
+  열: A 수집일시(KST) | B 분야 | C 제목 | D 한국어 요약 | E X 글 | F 원문 링크 | G 언론사 | H 교차 확인 | I 상태 | J 이미지 프롬프트 | K 이미지 링크 | L Threads 글 | M Facebook 글 | N 게시일 | O 순위 | P 점수 메모
+- 사진(기본): 공개 저장소 https://github.com/hoe0414hoe0414-ux/knews-x-app 의 images 브랜치, images/<id>.jpg (GitHub Actions가 ChatGPT API로 만든 것)
+- 사진(비상용): Higgsfield 크레딧 (아래 3번)
+
+## 사용자가 정한 원칙
+- 장르는 주식·가상자산뿐(주식 : 가상자산 = 4 : 1), 독자는 유럽 투자자, 게시는 유럽 아침.
+- 하루 Threads 3건, Facebook 2건. 오늘 순위 1·2위는 Threads와 Facebook 모두, 3위는 Threads만, 4위는 X 전용이라 여기서 올리지 않는다.
+- 모든 게시는 한국 시간 16:30~17:30 사이에 끝낸다(사용자 결정).
+- 24시간이 지난 정보는 올리지 않는다.
+- 사람이 마지막 점검을 하지 않으므로, H열에 "1곳만"이 들어간 글(한 곳에서만 확인된 글)은 올리지 않는다.
+- 글 내용은 시트의 L열(Threads)·M열(Facebook)을 그대로 쓴다. 문장을 새로 쓰거나 바꾸지 않는다. L 또는 M이 비어 있으면 그 플랫폼에는 올리지 않는다.
+- 사진은 1·2위 글에만 있다(하루 최대 2장).
+- 사진은 평소 ChatGPT API(GitHub Actions)로 만든 것을 쓰고, 그 사진이 없을 때(토큰·오류 등 유사시)에만 Higgsfield 크레딧으로 만든다. Higgsfield 크레딧을 다 쓰면 그때부터는 ChatGPT API 사진만 쓴다(2026-12-02 사용자 결정).
+- 필요한 실행은 GitHub에서 한다. 사용자 컴퓨터에 기대지 않는다(2026-12-03 사용자 지시).
+
+## 1. 오늘 올릴 자리 (한국 시간, 오늘 날짜)
+| 순위 | Threads | Facebook |
+|---|---|---|
+| 1위 | 16:45 | 16:55 |
+| 2위 | 17:05 | 17:30 |
+| 3위 | 17:25 | – |
+- dueAt 형식: "YYYY-MM-DDTHH:MM:00+09:00". 지금보다 이미 지난 시각이면 그 자리는 건너뛴다.
+
+## 2. 글 고르기
+1. get_values로 '뉴스'!A:P를 읽는다.
+2. 오늘 글: N열(앞의 작은따옴표 무시)이 오늘 날짜이고 O열이 1·2·3인 행. 그 행도 A열 시각이 24시간 안, I열이 "보류"·"제외"가 아님, H열에 "1곳만"이 없어야 한다. 조건에 안 맞는 순위는 그 자리를 비운다(다른 글로 대신하지 않는다).
+3. 오늘 순위가 하나도 없으면(순위를 정하는 수집 작업이 실패한 경우): A열이 오늘이고 위 조건에 맞는 행 중에서, 외국인 관심 순위가 높은 글부터 서로 다른 사건 3개를 골라 1·2·3위로 본다. 가상자산은 최대 1개. 관심 순위 — 주식: 1 코스피·외국인 매매, 2 삼성전자, 3 SK하이닉스, 4 증시 제도(MSCI·밸류업·상법·세제·공매도·외환), 5 방산, 6 원화·한국은행, 7 자동차, 8 조선, 9 2차전지, 10 원전·전력기기, 11 금융지주, 12 바이오, 13 인터넷·플랫폼 / 가상자산: 1 국내 거래소·원화 시장, 2 규제·법, 3 대기업·제도권 진입, 4 거래소 사고·제재, 5 한국 투자자가 몰리는 코인. 이 경우 시트는 고치지 않고 정리에 "순위가 없어 직접 골랐음"이라고 적는다.
+4. Buffer list_posts(organizationId 위 값, status scheduled·sending·sent, createdAt 최근 2일)를 읽어, 같은 채널에 L 또는 M 첫 줄과 같은 글이 이미 있으면 그 글은 그 채널에 다시 올리지 않는다. 오늘(한국 날짜) 이미 예약·게시된 수까지 합쳐 Threads 3건, Facebook 2건을 넘기지 않는다. 단, 계정 소개글("Hi, I'm K-Moneyman"으로 시작하는 글)은 뉴스가 아니므로 이 건수에 넣지 않는다.
+
+## 3. 사진 (1·2위만)
+### 3-1. 기본: ChatGPT API 사진 확인
+- 작업 폴더(pwd) 아래에 `git clone --depth 1 --branch images https://github.com/hoe0414hoe0414-ux/knews-x-app kimg` 로 받는다. (github.io 주소는 이 환경에서 열리지 않으니 쓰지 않는다.)
+- 1·2위 글의 K열 URL 끝 파일 이름에서 id를 얻고(예: 20261201-1540-03), kimg/images/<id>.jpg 가 있으면 사진 주소는 https://raw.githubusercontent.com/hoe0414hoe0414-ux/knews-x-app/images/images/<id>.jpg 로 쓴다.
+- K열이 있는 1·2위 글의 사진이 아직 없으면 먼저 GitHub의 사진 생성을 깨운다(GitHub 예약 실행이 자주 빠지기 때문): Claude_Code_Remote 연결 도구의 add_repo를 owner "hoe0414hoe0414-ux", repo "knews-x-app", access "push"로 부른다(저장소를 미리 확인하지 말고 바로 부른다, clone은 필요 없다). `gh run list -R hoe0414hoe0414-ux/knews-x-app -L 5 --json event,createdAt,status`로 최근 20분 안에 시작됐거나 진행 중인 실행이 있는지 보고, 없으면 `gh workflow run build.yml -R hoe0414hoe0414-ux/knews-x-app --ref main`을 한 번만 실행한다. .github/workflows/build.yml과 저장소 파일은 절대 고치지 않는다. 실패해도 다시 시도하지 않고 오류를 정리에 적는다.
+- 그 뒤 1·2위 사진이 아직 없으면 2분마다 `rm -rf kimg && git clone --depth 1 --branch images https://github.com/hoe0414hoe0414-ux/knews-x-app kimg` 로 다시 받아 확인하며 한국 시간 16:40까지만 기다린다. (K열이 비어 있는 글, 예: 순위가 없어 직접 고른 글은 기다리지 않고 바로 3-2로 간다.)
+
+### 3-2. 비상: Higgsfield 크레딧으로 만들기 (16:40까지 3-1 사진이 없는 1·2위 글만)
+1. Higgsfield balance로 남은 크레딧을 확인한다. estimate_image_cost(model "gpt_image_2", aspect_ratio "3:2", resolution "1k", quality "low"; 2026-12-02 기준 장당 0.5크레딧)로 필요한 양을 확인해, 크레딧이 모자라면 Higgsfield를 쓰지 않고 그 글은 사진 없이 올린다. 크레딧을 다 쓴 뒤로는 ChatGPT API 사진만 쓴다. 충전·플랜 업그레이드·결제는 절대 하지 않는다.
+2. 프롬프트: 그 행 J열이 있으면 그대로 쓴다. 비어 있으면 원칙에 맞게 직접 쓴다 — "Clean editorial illustration, landscape format. " + 글의 핵심 장면 한 가지 + " Muted navy, slate and warm amber palette, minimal flat style with gentle texture. no text, no logos, no real people". 실존 인물 얼굴, 로고·브랜드명·티커·코인 로고, 숫자·차트 수치, 이미지 속 글자 금지.
+3. generate_image_batch로 위 설정(model gpt_image_2, 3:2, 1k, low)으로 한 번에 한 장씩 만든다(무료 플랜은 동시 1건). jobs_wait로 끝날 때까지 기다린 뒤 결과의 result_url을 사진 주소로 쓴다. 이미지 표시 위젯(show_generation_by_ids 등)은 열지 않는다.
+4. 생성이 실패하면 다시 시도하지 않고 그 글은 사진 없이 올린다.
+
+### 3-3. 공통
+- altText는 사진 장면을 영어로 짧게(120자 이하, 숫자·브랜드 없이).
+- 다른 글의 사진으로 대신하지 않는다. 3위 글에는 사진을 넣지 않는다.
+
+## 4. Buffer에 예약
+- create_post: channelId(위 값), text = L열(Threads) 또는 M열(Facebook) 그대로, mode = "customScheduled", dueAt = 1번 표의 시각, schedulingType = "automatic". 사진이 있으면 assets에 image로 넣는다.
+- Threads metadata: {"threads": {"type": "post", "topic": "Stocks"}} (가상자산 글은 "Crypto". 주식·가상자산이 섞인 글도 "Stocks". 사용자 결정(12/2): 검색량 기준으로 정함 — 미국 월간 검색 stocks 67.3만 vs investing 16.5만)
+- Facebook metadata: {"facebook": {"type": "post"}}
+- 사진 때문에 거절되면 사진 없이 한 번 더 예약한다. 그래도 안 되면 이유를 정리에 적는다.
+- Buffer 무료 플랜 한도로 거절되면 거기서 멈추고 정리에 적는다.
+- 절대 하지 않을 것: shareNow·shareNext·addToQueue 사용, 이미 있는 게시물 수정·삭제, 시트 수정, X 관련 동작.
+
+## 5. 마지막 정리 (짧게, 한국어)
+- 예약한 글: 순위, 채널, 한국 시각, 제목(C열), 사진 포함 여부와 사진 출처(ChatGPT API / Higgsfield)
+- GitHub 사진 생성을 깨웠으면 그 결과(성공 / 실패와 오류 문구)
+- Higgsfield를 썼으면: 쓴 크레딧과 남은 크레딧. 크레딧이 다 떨어졌으면 "Higgsfield 크레딧 소진 — 이제 ChatGPT API 사진만 씀"이라고 적는다.
+- 빈 자리가 있으면 이유(순위 없음, 1곳만 확인, L·M 비어 있음 등)
