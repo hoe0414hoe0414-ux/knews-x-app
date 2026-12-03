@@ -185,7 +185,7 @@ function render() {
     html += `<div class="day">${posts.some(p => p.rank) ? "예비 후보 (순위 밖 · 순위 글에 문제가 있을 때만)" : "후보 · 오늘 올릴 4건은 16:15쯤 정해져요"}</div>`;
     for (const p of rest) { const d = dayLabel(p.created_at); if (top.length === 0 && d !== last) { html += `<div class="day">${esc(d)}</div>`; last = d; } html += card(p); }
   }
-  if (!shown.length) html = `<div class="empty">${filter === "대기" ? "점검할 글이 없어요. 한국 시간 08:45, 11:45, 15:45에 새 글이 들어오고, 16:15쯤 오늘 올릴 4건이 정해져요." : "이 목록은 비어 있어요."}</div>`;
+  if (!shown.length) html = `<div class="empty">${filter === "대기" ? "오늘 글이 아직 없어요. 한국 시간 15:45부터 베스트 5건을 만들어 16:15쯤 들어와요." : "이 목록은 비어 있어요."}</div>`;
   html += `<p class="foot">${built ? "마지막 업데이트 " + esc(built) : ""}</p>`;
   $("list").innerHTML = html;
   shown.forEach(meter);
