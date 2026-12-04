@@ -6,13 +6,13 @@
 - Facebook 페이지(K-moneyman): channelId 6b0c5f7d8541f09ecbe72e34
 - LinkedIn(2026-12-04 추가): 매번 list_channels(organizationId 위 값)로 service가 "linkedin"인 채널을 찾아 그 id를 쓴다(페이지·개인 프로필 어느 쪽이든). 없거나 isDisconnected·isLocked가 true면 LinkedIn만 건너뛰고 정리에 "LinkedIn 미연결 — 건너뜀"이라고 적는다. 다른 채널은 그대로 진행한다.
 - Google 시트: ID 1Uc0blmL9mzf9QjFN7qOvOAe7kz1q2b5v9MQMhb_o6tM, 탭 '뉴스', 범위 '뉴스'!A:T
-  열: A 수집일시(KST) | B 분야 | C 제목 | D 한국어 요약 | E X 글 | F 원문 링크 | G 언론사 | H 교차 확인 | I 상태 | J 이미지 프롬프트 | K 이미지 링크 | L Threads 글 | M Facebook 글 | N 게시일 | O 순위 | P 점수 메모 | Q·R·S 사용 안 함 | T LinkedIn 장 마감 분석 글(시황 글 행에만)
+  열: A 수집일시(KST) | B 분야 | C 제목 | D 한국어 요약 | E X 글 | F 원문 링크 | G 언론사 | H 교차 확인 | I 상태 | J 이미지 프롬프트 | K 이미지 링크 | L Threads 글 | M Facebook 글 | N 게시일 | O 순위 | P 점수 메모 | Q·R·S 사용 안 함 | T LinkedIn 글(평일 장 마감 분석·주말 주간 정리, 그 기사 행에만)
 - 사진(기본): 공개 저장소 https://github.com/hoe0414hoe0414-ux/knews-x-app 의 images 브랜치, images/<id>.jpg (GitHub Actions가 ChatGPT API로 만든 것)
 - 사진(비상용): Higgsfield 크레딧 (아래 3번)
 
 ## 사용자가 정한 원칙
 - 장르는 주식·가상자산뿐(주식 : 가상자산 = 4 : 1), 독자는 유럽 투자자, 게시는 유럽 아침.
-- 하루 Threads 3건, Facebook 2건, LinkedIn 1건. 오늘 순위 1·2위는 Threads와 Facebook 모두, 3위는 Threads만, 4위는 X 전용이라 여기서 올리지 않는다. LinkedIn은 순위와 따로, T열이 채워진 행(한국 장 마감 분석 글) 1건만 유럽 출근 30분 전(한국 16:30)에 올린다(2026-12-04 사용자 결정).
+- 하루 Threads 3건, Facebook 2건, LinkedIn 1건. 오늘 순위 1·2위는 Threads와 Facebook 모두, 3위는 Threads만, 4위는 X 전용이라 여기서 올리지 않는다. LinkedIn은 순위와 따로, T열이 채워진 행 1건만(평일 한국 장 마감 분석, 주말 주간 증시 정리) 한국 16:30(유럽 출근 30분 전)에 올린다(2026-12-04 사용자 결정). 주말에도 Threads·Facebook은 평소대로 올린다.
 - 모든 게시는 한국 시간 16:30~17:30 사이에 끝낸다(사용자 결정).
 - 24시간이 지난 정보는 올리지 않는다.
 - 사람이 마지막 점검을 하지 않으므로, H열에 "1곳만"이 들어간 글(한 곳에서만 확인된 글)은 올리지 않는다.
@@ -70,7 +70,7 @@
 - 절대 하지 않을 것: shareNow·shareNext·addToQueue 사용, 이미 있는 게시물 수정·삭제, 시트 수정, X 관련 동작.
 
 ## 5. 마지막 정리 (짧게, 한국어)
-- 예약한 글: 순위, 채널, 한국 시각, 제목(C열), 사진 포함 여부와 사진 출처(ChatGPT API / Higgsfield). LinkedIn은 '장 마감 분석'으로 표시
+- 예약한 글: 순위, 채널, 한국 시각, 제목(C열), 사진 포함 여부와 사진 출처(ChatGPT API / Higgsfield). LinkedIn은 '장 마감 분석'(주말은 '주간 정리')으로 표시
 - GitHub 사진 생성을 깨웠으면 그 결과(성공 / 실패와 오류 문구)
 - Higgsfield를 썼으면: 쓴 크레딧과 남은 크레딧. 크레딧이 다 떨어졌으면 "Higgsfield 크레딧 소진 — 이제 ChatGPT API 사진만 씀"이라고 적는다.
 - 빈 자리가 있으면 이유(순위 없음, 1곳만 확인, L·M·T 비어 있음, LinkedIn 미연결 등)
