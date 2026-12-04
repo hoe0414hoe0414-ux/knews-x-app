@@ -219,7 +219,7 @@ async function prefetch(p) {
 }
 // ── Google 시트를 앱이 직접 읽는다 (GitHub 자동 실행이 멈춰도 글은 바로 보이게) ──
 const SHEET_URL = "https://docs.google.com/spreadsheets/d/1Uc0blmL9mzf9QjFN7qOvOAe7kz1q2b5v9MQMhb_o6tM/gviz/tq?tqx=out:csv&headers=1&gid=0";
-const PLAN = { 1: [["X", "Threads", "Facebook"], "16:30"], 2: [["X", "Threads", "Facebook"], "16:50"], 3: [["X", "Threads"], "17:10"], 4: [["X"], "17:30"] };
+const PLAN = { 1: [["X", "Threads", "Facebook", "LinkedIn"], "16:30"], 2: [["X", "Threads", "Facebook"], "16:50"], 3: [["X", "Threads"], "17:10"], 4: [["X"], "17:30"] };
 function parseCSV(t) {
   const rows = []; let row = [], f = "", q = false;
   for (let i = 0; i < t.length; i++) {

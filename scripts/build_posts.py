@@ -10,6 +10,7 @@
 시트 열: A 수집일시 | B 분야 | C 제목 | D 한국어 요약 | E 영문 게시글(X용) | F 원문 링크 | G 언론사
         | H 교차 확인 | I 상태 | J 이미지 프롬프트 | K 이미지 링크 | L Threads 글 | M Facebook 글
         | N 게시일 | O 순위 | P 점수 메모 | Q 사진 제목 | R 사진 키워드 | S Adobe 카테고리
+        | T LinkedIn 글 (1위만, Buffer 예약 작업이 씀. 여기서는 읽지 않음)
 """
 import csv
 import datetime as dt
@@ -34,7 +35,7 @@ ID_RE = re.compile(r"(\d{8}-\d{4}-\d{2})")
 NCOLS = 19
 # 순위별로 올릴 곳과 X 게시 권장 시각 (한국 시간). PRINCIPLES.md 의 표와 같아야 한다.
 PLAN = {
-    1: {"platforms": ["X", "Threads", "Facebook"], "x_time": "16:30"},
+    1: {"platforms": ["X", "Threads", "Facebook", "LinkedIn"], "x_time": "16:30"},
     2: {"platforms": ["X", "Threads", "Facebook"], "x_time": "16:50"},
     3: {"platforms": ["X", "Threads"], "x_time": "17:10"},
     4: {"platforms": ["X"], "x_time": "17:30"},
