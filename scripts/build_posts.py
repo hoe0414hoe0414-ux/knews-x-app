@@ -10,7 +10,7 @@
 시트 열: A 수집일시 | B 분야 | C 제목 | D 한국어 요약 | E 영문 게시글(X용) | F 원문 링크 | G 언론사
         | H 교차 확인 | I 상태 | J 이미지 프롬프트 | K 이미지 링크 | L Threads 글 | M Facebook 글
         | N 게시일 | O 순위 | P 점수 메모 | Q 사진 제목 | R 사진 키워드 | S Adobe 카테고리
-        | T LinkedIn 글 (1위만, Buffer 예약 작업이 씀. 여기서는 읽지 않음)
+        | T LinkedIn 장 마감 분석 글 (시황 글 행에만. 여기서는 채워졌는지만 봄)
 """
 import csv
 import datetime as dt
@@ -32,10 +32,10 @@ KST = dt.timezone(dt.timedelta(hours=9))
 CATEGORIES = {"주식", "가상자산", "주식·가상자산"}
 SKIP_STATUS = {"보류", "제외"}
 ID_RE = re.compile(r"(\d{8}-\d{4}-\d{2})")
-NCOLS = 19
+NCOLS = 20
 # 순위별로 올릴 곳과 X 게시 권장 시각 (한국 시간). PRINCIPLES.md 의 표와 같아야 한다.
 PLAN = {
-    1: {"platforms": ["X", "Threads", "Facebook", "LinkedIn"], "x_time": "16:30"},
+    1: {"platforms": ["X", "Threads", "Facebook"], "x_time": "16:30"},
     2: {"platforms": ["X", "Threads", "Facebook"], "x_time": "16:50"},
     3: {"platforms": ["X", "Threads"], "x_time": "17:10"},
     4: {"platforms": ["X"], "x_time": "17:30"},
@@ -76,7 +76,7 @@ def main():
     posts, seq = [], {}
     for row in rows[1:]:
         row = (row + [""] * NCOLS)[:NCOLS]
-        a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, q, img_title, img_kw, img_cat = [x.strip() for x in row]
+        a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, q, img_title, img_kw, img_cat, t = [x.strip() for x in row]
         created = parse_time(a)
         # 순번은 거르기 전에 센다: 같은 수집 시각의 몇 번째 행인지 (예약 작업이 K열 id를 같은 방식으로 붙임)
         stamp = created.strftime("%Y%m%d-%H%M") if created else ""
@@ -104,7 +104,7 @@ def main():
             "status": i or "대기",
             "image_prompt": j,
             "rank": rank,
-            "platforms": PLAN[rank]["platforms"] if rank else [],
+            "platforms": (PLAN[rank]["platforms"] + (["LinkedIn"] if t else [])) if rank else [],
             "x_time": PLAN[rank]["x_time"] if rank else "",
             "score_note": q,
             "image_title": img_title,

@@ -219,7 +219,7 @@ async function prefetch(p) {
 }
 // ── Google 시트를 앱이 직접 읽는다 (GitHub 자동 실행이 멈춰도 글은 바로 보이게) ──
 const SHEET_URL = "https://docs.google.com/spreadsheets/d/1Uc0blmL9mzf9QjFN7qOvOAe7kz1q2b5v9MQMhb_o6tM/gviz/tq?tqx=out:csv&headers=1&gid=0";
-const PLAN = { 1: [["X", "Threads", "Facebook", "LinkedIn"], "16:30"], 2: [["X", "Threads", "Facebook"], "16:50"], 3: [["X", "Threads"], "17:10"], 4: [["X"], "17:30"] };
+const PLAN = { 1: [["X", "Threads", "Facebook"], "16:30"], 2: [["X", "Threads", "Facebook"], "16:50"], 3: [["X", "Threads"], "17:10"], 4: [["X"], "17:30"] };
 function parseCSV(t) {
   const rows = []; let row = [], f = "", q = false;
   for (let i = 0; i < t.length; i++) {
@@ -241,8 +241,8 @@ async function fromSheet() {
   const now = Date.now(), today = new Date(now + 9 * 3600e3).toISOString().slice(0, 10);
   const out = [], seq = {};
   for (const raw of rows.slice(1)) {
-    const c = raw.concat(Array(16).fill("")).slice(0, 16).map(x => (x || "").trim().replace(/^'/, ""));
-    const [a, b, title, sum, e, link, outlet, check, st, prompt, k, , , n, o, note] = c;
+    const c = raw.concat(Array(20).fill("")).slice(0, 20).map(x => (x || "").trim().replace(/^'/, ""));
+    const [a, b, title, sum, e, link, outlet, check, st, prompt, k, , , n, o, note, , , , li] = c;
     const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{1,2}):(\d{2})/.exec(a);
     if (!m) continue;
     const hh = m[4].padStart(2, "0"), stamp = `${m[1]}${m[2]}${m[3]}-${hh}${m[5]}`;
@@ -256,7 +256,7 @@ async function fromSheet() {
     while (out.some(x => x.id === id)) id += "b";
     out.push({ id, created_at: `${m[1]}-${m[2]}-${m[3]}T${hh}:${m[5]}+09:00`,
       category: b, title_ko: title, summary_ko: sum, post_en: e, link, outlet, check, status: st || "대기", image_prompt: prompt,
-      rank, platforms: rank ? PLAN[rank][0] : [], x_time: rank ? PLAN[rank][1] : "", score_note: note });
+      rank, platforms: rank ? PLAN[rank][0].concat(li ? ["LinkedIn"] : []) : [], x_time: rank ? PLAN[rank][1] : "", score_note: note });
   }
   return out;
 }
