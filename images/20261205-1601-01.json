@@ -1,0 +1,13 @@
+{
+ "file": "20261205-1601-01.jpg",
+ "ai_generated": true,
+ "tool": "openai-api",
+ "prompt": "Photorealistic editorial news image, landscape 3:2, cinematic dramatic lighting, high contrast, sharp focus. Skyscrapers of the Yeouido financial district in Seoul at night beside the Han River, with a giant market display board made only of abstract blocks of light. Across the sky behind the towers, a huge steep rising green candlestick chart line climbs strongly and ends in one tall falling red candle that still sits well above where the line began. No text, no letters, no numbers, no axis labels, no logos, no brand names, no real people.",
+ "model": "gpt-image-2",
+ "created_at": "2026-12-05T16:15+09:00",
+ "creator": "K-Moneyman",
+ "digital_source_type": "http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia",
+ "post_title_ko": "코스피, 주간 6.63% 상승…금요일 5% 급락에 5,241로 마감",
+ "category": "주식",
+ "meta_version": "2"
+}

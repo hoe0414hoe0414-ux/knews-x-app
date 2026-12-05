@@ -1,0 +1,13 @@
+{
+ "file": "20261205-1601-02.jpg",
+ "ai_generated": true,
+ "tool": "openai-api",
+ "prompt": "Photorealistic editorial news image, landscape 3:2, cinematic dramatic lighting, high contrast, sharp focus. Extreme close-up inside a semiconductor cleanroom: a tall stack of layered high-bandwidth memory chips beside a mirror-like silicon wafer reflecting spectral light, with sealed export cargo cases on a pallet in the softly blurred background. A huge glowing green arrow rising upward behind the chip stack. No text, no letters, no numbers, no axis labels, no logos, no brand names, no real people.",
+ "model": "gpt-image-2",
+ "created_at": "2026-12-05T16:15+09:00",
+ "creator": "K-Moneyman",
+ "digital_source_type": "http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia",
+ "post_title_ko": "HBM 포함 MCP 수출, 1~11월 1142억달러…작년 연간의 두 배 넘어",
+ "category": "주식",
+ "meta_version": "2"
+}
