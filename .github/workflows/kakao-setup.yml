@@ -1,0 +1,33 @@
+name: 카톡 연결 (처음 한 번)
+
+# 카카오 로그인 후 주소창에 나온 code 값을 넣고 실행한다.
+# 토큰을 받아 GitHub Secret(KAKAO_REFRESH_TOKEN)에 저장하고 시험 메시지를 보낸다.
+# code는 한 번 쓰면 끝나는 값이다. 실패하면 새 code를 받아 다시 실행한다.
+on:
+  workflow_dispatch:
+    inputs:
+      code:
+        description: "카카오 로그인 뒤 주소창의 code= 뒤 값"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 토큰 받기 + 시험 메시지
+        env:
+          KAKAO_REST_KEY: ${{ secrets.KAKAO_REST_KEY }}
+          KAKAO_CLIENT_SECRET: ${{ secrets.KAKAO_CLIENT_SECRET }}
+          KAKAO_CODE: ${{ inputs.code }}
+          KAKAO_REDIRECT_URI: https://hoe0414hoe0414-ux.github.io/knews-x-app/
+          GH_SECRET_PAT: ${{ secrets.GH_SECRET_PAT }}
+        run: python scripts/kakao_send.py setup

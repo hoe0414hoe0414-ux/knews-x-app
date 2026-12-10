@@ -1,0 +1,61 @@
+name: 카톡 아침 댓글 알림
+
+# 매일 아침 Claude 예약 작업(07:37)이 Google 시트 '댓글알림' 탭에 메시지를 쓰면,
+# 이 작업이 카카오톡 '나에게 보내기'로 보낸다. 같은 날 두 번 보내지 않는다.
+# 주로 cron-job.org가 실행시키고(08:05·08:35 한국 시간), 아래 예약은 예비다.
+on:
+  schedule:
+    - cron: "40 23 * * *"   # 한국 08:40 (예비)
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: kakao
+  cancel-in-progress: false
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 보낸 기록 불러오기
+        run: |
+          mkdir -p kakao-state
+          if git fetch --depth 1 origin kakao-state 2>/dev/null; then
+            git show FETCH_HEAD:last_sent.txt > kakao-state/last_sent.txt 2>/dev/null || true
+          fi
+
+      - name: 카톡 보내기
+        env:
+          KAKAO_REST_KEY: ${{ secrets.KAKAO_REST_KEY }}
+          KAKAO_CLIENT_SECRET: ${{ secrets.KAKAO_CLIENT_SECRET }}
+          KAKAO_REFRESH_TOKEN: ${{ secrets.KAKAO_REFRESH_TOKEN }}
+          GH_SECRET_PAT: ${{ secrets.GH_SECRET_PAT }}
+          STATE_FILE: kakao-state/last_sent.txt
+        run: python scripts/kakao_send.py send
+
+      - name: 보낸 기록 저장 (kakao-state 브랜치)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          [ -s kakao-state/last_sent.txt ] || exit 0
+          if git fetch --depth 1 origin kakao-state 2>/dev/null && \
+             [ "$(git show FETCH_HEAD:last_sent.txt 2>/dev/null)" = "$(cat kakao-state/last_sent.txt)" ]; then
+            exit 0
+          fi
+          cd kakao-state
+          git init -q
+          git checkout -q -b kakao-state
+          git add last_sent.txt
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -qm "카톡 알림 보냄 $(cat last_sent.txt)"
+          git push -qf "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" kakao-state
