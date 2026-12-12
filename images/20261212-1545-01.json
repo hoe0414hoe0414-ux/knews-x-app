@@ -1,0 +1,13 @@
+{
+ "file": "20261212-1545-01.jpg",
+ "ai_generated": true,
+ "tool": "openai-api",
+ "prompt": "Photorealistic editorial news image, landscape 3:2, cinematic dramatic lighting, high contrast, sharp focus. Night skyline of the Yeouido financial district in Seoul with a giant electronic ticker board glowing red, and a huge glowing red arrow plunging downward across the scene. No text, no letters, no numbers, no axis labels, no logos, no brand names, no real people.",
+ "model": "gpt-image-2",
+ "created_at": "2026-12-12T16:15+09:00",
+ "creator": "K-Moneyman",
+ "digital_source_type": "http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia",
+ "post_title_ko": "코스피 주간 3.38% 하락…금요일 5.36% 급락, 외국인 6일째 순매도",
+ "category": "주식",
+ "meta_version": "2"
+}

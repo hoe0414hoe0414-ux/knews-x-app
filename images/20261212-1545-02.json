@@ -1,0 +1,13 @@
+{
+ "file": "20261212-1545-02.jpg",
+ "ai_generated": true,
+ "tool": "openai-api",
+ "prompt": "Photorealistic editorial news image, landscape 3:2, cinematic dramatic lighting, high contrast, sharp focus. Interior of a secure steel vault with a pile of gold coins with no logo, and a glowing blue digital padlock hologram floating above an open door that leads to a second lit vault. No text, no letters, no numbers, no axis labels, no logos, no brand names, no real people.",
+ "model": "gpt-image-2",
+ "created_at": "2026-12-12T16:15+09:00",
+ "creator": "K-Moneyman",
+ "digital_source_type": "http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia",
+ "post_title_ko": "빗썸, 콜드월렛 비트코인 새 주소로 옮긴다…업비트 이어 양자 위협 대비",
+ "category": "가상자산",
+ "meta_version": "2"
+}
