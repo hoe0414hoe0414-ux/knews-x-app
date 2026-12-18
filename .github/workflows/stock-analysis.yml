@@ -1,0 +1,87 @@
+name: 주식 새벽 분석 (카톡 알림)
+
+# 관심 종목(stock/watchlist.yaml)을 기술적 지표로 분석해서
+# 요약은 카카오톡 '나에게 보내기'로, 전체 리포트는 stock-reports 브랜치에 남긴다.
+# 미국장 마감(한국 06:00) 직후라 전날 한국·미국 종가가 모두 들어간다.
+# GitHub 예약 실행이 가끔 빠지므로 30분 뒤 예비 실행을 두고, 같은 날 두 번 보내지 않는다.
+on:
+  schedule:
+    - cron: "0 22 * * 1-5"    # 한국 화~토 07:00
+    - cron: "30 22 * * 1-5"   # 한국 화~토 07:30 (예비)
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "오늘 이미 보냈어도 다시 실행"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: kakao   # kakao.yml과 같은 리프레시 토큰을 쓰므로 동시에 돌지 않게
+  cancel-in-progress: false
+
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: 지난 리포트 불러오기 (stock-reports 브랜치)
+        id: prev
+        run: |
+          TODAY=$(TZ=Asia/Seoul date +%Y-%m-%d)
+          echo "today=$TODAY" >> "$GITHUB_OUTPUT"
+          mkdir -p stock-reports
+          if git fetch --depth 1 origin stock-reports 2>/dev/null; then
+            git --work-tree=stock-reports checkout FETCH_HEAD -- . 2>/dev/null || true
+            git reset -q
+          fi
+          if [ -f "stock-reports/$TODAY.md" ] && [ "${{ inputs.force }}" != "true" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "$TODAY 리포트는 이미 보냈습니다. 건너뜁니다."
+          fi
+
+      - uses: actions/setup-python@v5
+        if: steps.prev.outputs.skip != 'true'
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: stock/requirements.txt
+
+      - name: 분석
+        if: steps.prev.outputs.skip != 'true'
+        env:
+          REPORT_DIR: stock-reports
+        run: |
+          pip install --quiet -r stock/requirements.txt
+          python stock/analyze.py
+
+      - name: 카톡 보내기
+        if: steps.prev.outputs.skip != 'true'
+        env:
+          KAKAO_REST_KEY: ${{ secrets.KAKAO_REST_KEY }}
+          KAKAO_CLIENT_SECRET: ${{ secrets.KAKAO_CLIENT_SECRET }}
+          KAKAO_REFRESH_TOKEN: ${{ secrets.KAKAO_REFRESH_TOKEN }}
+          GH_SECRET_PAT: ${{ secrets.GH_SECRET_PAT }}
+        run: |
+          python stock/kakao_notify.py stock-reports/kakao.json \
+            "https://github.com/${GITHUB_REPOSITORY}/blob/stock-reports/latest.md"
+
+      - name: 리포트 저장 (stock-reports 브랜치)
+        if: steps.prev.outputs.skip != 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd stock-reports
+          rm -rf .git
+          git init -q
+          git checkout -q -b stock-reports
+          git add -A
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -qm "주식 리포트 ${{ steps.prev.outputs.today }}"
+          git push -qf "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" stock-reports

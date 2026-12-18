@@ -1,0 +1,22 @@
+# 매일 분석할 종목 목록입니다. 자유롭게 추가·삭제하세요.
+# 티커 형식 (Yahoo Finance 기준)
+#   코스피 종목: 6자리코드.KS  (예: 005930.KS 삼성전자)
+#   코스닥 종목: 6자리코드.KQ  (예: 247540.KQ 에코프로비엠)
+#   미국 종목:   티커 그대로   (예: AAPL)
+
+indices:
+  - { ticker: "^KS11", name: "코스피" }
+  - { ticker: "^KQ11", name: "코스닥" }
+  - { ticker: "^GSPC", name: "S&P 500" }
+  - { ticker: "^IXIC", name: "나스닥" }
+  - { ticker: "KRW=X", name: "원/달러 환율" }
+
+stocks:
+  - { ticker: "005930.KS", name: "삼성전자" }
+  - { ticker: "000660.KS", name: "SK하이닉스" }
+  - { ticker: "373220.KS", name: "LG에너지솔루션" }
+  - { ticker: "005380.KS", name: "현대차" }
+  - { ticker: "035420.KS", name: "NAVER" }
+  - { ticker: "NVDA", name: "엔비디아" }
+  - { ticker: "AAPL", name: "애플" }
+  - { ticker: "TSLA", name: "테슬라" }
