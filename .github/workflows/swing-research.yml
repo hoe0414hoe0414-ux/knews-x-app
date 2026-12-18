@@ -1,0 +1,76 @@
+name: 스윙 보조지표 새벽 연구
+
+# 테슬라·스페이스X·팔란티어·엔비디아의 3~10일 스윙 매수 타점을 찾는 보조지표 조합을
+# 매일 새벽 조합을 바꿔 가며 2000개씩 시험하고, 결과를 swing-research 브랜치에 쌓는다.
+# (stock/swing_research.py) 결과는 Claude 예약 작업이 아침에 읽어 Claude 프로젝트 대화로 보고한다.
+# 미국장 마감(한국 06:00, 서머타임 05:00) 뒤에 돌고, 예약 실행이 빠질 때를 대비해 30분 뒤 예비 실행.
+on:
+  schedule:
+    - cron: "10 21 * * *"   # 한국 매일 06:10
+    - cron: "40 21 * * *"   # 한국 매일 06:40 (예비)
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "오늘 이미 연구했어도 한 번 더 (다음 조합으로 이어서)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: swing-research
+  cancel-in-progress: false
+
+jobs:
+  research:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: 지난 연구 결과 불러오기 (swing-research 브랜치)
+        id: prev
+        run: |
+          TODAY=$(TZ=Asia/Seoul date +%Y-%m-%d)
+          echo "today=$TODAY" >> "$GITHUB_OUTPUT"
+          mkdir -p swing-research
+          if git fetch --depth 1 origin swing-research 2>/dev/null; then
+            git --work-tree=swing-research checkout FETCH_HEAD -- . 2>/dev/null || true
+            git reset -q
+          fi
+          if [ -f "swing-research/reports/$TODAY.md" ] && [ "${{ inputs.force }}" != "true" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "$TODAY 연구는 이미 했습니다. 건너뜁니다."
+          fi
+
+      - uses: actions/setup-python@v5
+        if: steps.prev.outputs.skip != 'true'
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: stock/requirements.txt
+
+      - name: 연구
+        if: steps.prev.outputs.skip != 'true'
+        env:
+          REPORT_DIR: swing-research
+        run: |
+          pip install --quiet -r stock/requirements.txt
+          python stock/swing_research.py
+
+      - name: 결과 저장 (swing-research 브랜치)
+        if: steps.prev.outputs.skip != 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd swing-research
+          rm -rf .git
+          git init -q
+          git checkout -q -b swing-research
+          git add -A
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -qm "스윙 연구 ${{ steps.prev.outputs.today }}"
+          git push -qf "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" swing-research
