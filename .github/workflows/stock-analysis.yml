@@ -41,7 +41,7 @@ jobs:
             git --work-tree=stock-reports checkout FETCH_HEAD -- . 2>/dev/null || true
             git reset -q
           fi
-          if [ -f "stock-reports/$TODAY.md" ] && [ "${{ inputs.force }}" != "true" ]; then
+          if [ "$(cat stock-reports/sent.txt 2>/dev/null)" = "$TODAY" ] && [ "${{ inputs.force }}" != "true" ]; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
             echo "$TODAY 리포트는 이미 보냈습니다. 건너뜁니다."
           fi
@@ -54,6 +54,7 @@ jobs:
           cache-dependency-path: stock/requirements.txt
 
       - name: 분석
+        id: analyze
         if: steps.prev.outputs.skip != 'true'
         env:
           REPORT_DIR: stock-reports
@@ -71,9 +72,11 @@ jobs:
         run: |
           python stock/kakao_notify.py stock-reports/kakao.json \
             "https://github.com/${GITHUB_REPOSITORY}/blob/stock-reports/latest.md"
+          echo "${{ steps.prev.outputs.today }}" > stock-reports/sent.txt
 
       - name: 리포트 저장 (stock-reports 브랜치)
-        if: steps.prev.outputs.skip != 'true'
+        # 카톡이 실패해도 리포트는 남긴다 (예비 실행이 카톡을 다시 시도한다)
+        if: ${{ !cancelled() && steps.analyze.outcome == 'success' }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
