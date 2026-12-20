@@ -36,7 +36,8 @@ import pandas as pd
 KST = timezone(timedelta(hours=9))
 TICKERS = {"TSLA": "테슬라", "SPCX": "스페이스X", "PLTR": "팔란티어", "NVDA": "엔비디아"}
 NASDAQ = "^IXIC"
-TARGET = 0.10          # +10%
+TARGET = 0.10          # +10% (기본 목표)
+TARGETS = (0.05, 0.07, 0.10)  # 2026-12-20부터 +5%·+7%도 함께 집계
 HOLD = 10              # 최대 10거래일
 MIN_HOLD_NOTE = 3      # 스윙 최소 보유 3일 (성공 시점 분포 참고용)
 THRESHOLDS = (0.80, 0.85, 0.90, 0.95)
@@ -59,6 +60,7 @@ INDICATORS = {
     "OBV20": "OBV 20일 기울기",
     "VOLR20": "거래량 / 20일 평균",
     "ROC10": "ROC(10)",
+    "ATRP14": "변동성 ATR(14)/종가",  # 2026-12-20 추가: +10% 도달에 가장 큰 영향
 }
 MODES = {"rev": "낮을 때", "trd": "높을 때"}
 
@@ -128,12 +130,13 @@ def indicators(df: pd.DataFrame) -> pd.DataFrame:
     out["OBV20"] = (obv - obv.shift(20)) / v.rolling(20).mean().replace(0, np.nan)
     out["VOLR20"] = v / v.rolling(20).mean().replace(0, np.nan)
     out["ROC10"] = c.pct_change(10)
+    out["ATRP14"] = atr / c
     # 종목·시기마다 값의 크기가 달라서, 최근 252일 안에서의 백분위(0~1)로 통일한다 (상장 초기는 최소 60일)
     return out.rolling(252, min_periods=60).rank(pct=True)
 
 
-def outcomes(df: pd.DataFrame) -> pd.DataFrame:
-    """i일 신호 → i+1일 시가 매수. i+1 ~ i+HOLD일 중 고가가 +10%에 닿으면 성공."""
+def outcomes(df: pd.DataFrame, target: float = TARGET) -> pd.DataFrame:
+    """i일 신호 → i+1일 시가 매수. i+1 ~ i+HOLD일 중 고가가 +target에 닿으면 성공."""
     o, h, l = df["Open"].to_numpy(), df["High"].to_numpy(), df["Low"].to_numpy()
     n = len(df)
     win = np.full(n, np.nan)
@@ -143,7 +146,7 @@ def outcomes(df: pd.DataFrame) -> pd.DataFrame:
         e = o[i + 1]
         hi = h[i + 1:i + 1 + HOLD]
         lo = l[i + 1:i + 1 + HOLD]
-        hit = np.nonzero(hi >= e * (1 + TARGET))[0]
+        hit = np.nonzero(hi >= e * (1 + target))[0]
         if len(hit):
             k = hit[0]
             win[i], days[i] = 1, k + 1
@@ -208,20 +211,23 @@ def evaluate(combos, panel: pd.DataFrame):
         sig = (s >= th) & (prev < th) & same_prev & ~np.isnan(panel["win"].to_numpy())
         if not sig.any():
             continue
-        sub = panel[sig]
-        for reg in ("up", "down"):
-            r = sub[sub["regime"] == reg]
-            tr, te = r[~r["test"]], r[r["test"]]
-            if len(tr) < MIN_TRAIN_N or len(te) < MIN_TEST_N:  # 신호가 너무 적으면 판단 불가 → 저장 안 함
-                continue
-            rows.append({
-                "combo": combo_key((legs, th)), "regime": reg,
-                "train_n": len(tr), "train_win": int(tr["win"].sum()),
-                "test_n": len(te), "test_win": int(te["win"].sum()),
-                "avg_days": round(float(r.loc[r["win"] == 1, "days"].mean()), 1) if (r["win"] == 1).any() else "",
-                "avg_mdd": round(float(r["mdd"].mean()) * 100, 1) if len(r) else "",
-                "tickers": " ".join(f"{t}{int(g['win'].sum())}/{len(g)}" for t, g in r.groupby("ticker")),
-            })
+        for tg in TARGETS:
+            sub = panel[sig].copy()
+            sfx = f"_{int(tg * 100)}"
+            sub["win"], sub["days"], sub["mdd"] = sub["win" + sfx], sub["days" + sfx], sub["mdd" + sfx]
+            for reg in ("up", "down"):
+                r = sub[sub["regime"] == reg]
+                tr, te = r[~r["test"]], r[r["test"]]
+                if len(tr) < MIN_TRAIN_N or len(te) < MIN_TEST_N:  # 신호가 너무 적으면 판단 불가 → 저장 안 함
+                    continue
+                rows.append({
+                    "combo": combo_key((legs, th)), "regime": reg, "target": int(tg * 100),
+                    "train_n": len(tr), "train_win": int(tr["win"].sum()),
+                    "test_n": len(te), "test_win": int(te["win"].sum()),
+                    "avg_days": round(float(r.loc[r["win"] == 1, "days"].mean()), 1) if (r["win"] == 1).any() else "",
+                    "avg_mdd": round(float(r["mdd"].mean()) * 100, 1) if len(r) else "",
+                    "tickers": " ".join(f"{t}{int(g['win'].sum())}/{len(g)}" for t, g in r.groupby("ticker")),
+                })
     return rows
 
 
@@ -238,6 +244,22 @@ def pct(w, n) -> str:
     return f"{w / n * 100:.0f}% ({w}/{n})" if n else "-"
 
 
+# ---------------------------------------------------------------- 오늘 신호 (2026-12-20 연구에서 찾은 반등 규칙)
+
+def _today_signals(panel: pd.DataFrame) -> list[str]:
+    """규칙: 20일선 이격도 하위 20% + DMI 하위 10% + 변동성(ATR/종가) 상위 20%.
+    2026-12-20 별도 연구: TSLA·PLTR·NVDA에서 10일 내 +5% 학습 79%/검증 85%, +10%는 55%/70%.
+    다른 대형주 10개에서는 +5% 57%(기준 46%)라 종목 변동성이 클수록 잘 맞는다."""
+    L = ["", "## 오늘의 반등 규칙 신호 (20일선 크게 이탈 + DMI 하락세 강함 + 변동성 상위 20%)", ""]
+    for t, g in panel.groupby("ticker"):
+        last = g.iloc[-1]
+        ok = last["MA20DEV"] <= 0.2 and last["DIDIFF"] <= 0.1 and last["ATRP14"] >= 0.8
+        L.append(f"- {TICKERS.get(t, t)} ({g.index[-1]:%m-%d} 종가 기준): "
+                 + ("🔔 **신호 있음**" if ok else "신호 없음")
+                 + f" · 이격도 {last['MA20DEV']:.2f}, DMI {last['DIDIFF']:.2f}, 변동성 {last['ATRP14']:.2f} (최근 1년 백분위)")
+    return L
+
+
 # ---------------------------------------------------------------- 실행
 
 def main():
@@ -252,6 +274,9 @@ def main():
     frames, base = [], {}
     for t, df in data.items():
         f = indicators(df).join(outcomes(df))
+        for tg in TARGETS:
+            f = f.join(outcomes(df, tg).add_suffix(f"_{int(tg * 100)}"))
+        f["ATR_ABS"] = (_atr(df) / df["Close"]).reindex(f.index)
         f["regime"] = reg.reindex(f.index, method="ffill")
         f["ticker"] = t
         f["test"] = f.index >= SPLIT
@@ -272,15 +297,11 @@ def main():
     tested_path.write_text("\n".join(sorted(tested)))
 
     res_path = out / "results.csv"
-    fields = ["date", "combo", "regime", "train_n", "train_win", "test_n", "test_win", "avg_days", "avg_mdd", "tickers"]
-    new = not res_path.exists()
-    with res_path.open("a", newline="", encoding="utf-8") as fh:
-        w = csv.DictWriter(fh, fieldnames=fields)
-        if new:
-            w.writeheader()
-        w.writerows(rows)
-
-    allres = pd.read_csv(res_path)
+    fields = ["date", "combo", "regime", "target", "train_n", "train_win", "test_n", "test_win", "avg_days", "avg_mdd", "tickers"]
+    allres = pd.read_csv(res_path) if res_path.exists() else pd.DataFrame(columns=fields)
+    if "target" not in allres.columns:  # 2026-12-20 이전 결과는 모두 +10% 목표
+        allres["target"] = 10
+    allres = pd.concat([allres, pd.DataFrame(rows, columns=fields)], ignore_index=True)
     allres = allres[allres["regime"].isin(["up", "down"])].copy()
     allres["score"] = [wilson_low(a + b, c + d) for a, b, c, d in
                        zip(allres["train_win"], allres["test_win"], allres["train_n"], allres["test_n"])]
@@ -288,13 +309,13 @@ def main():
                     & (allres["train_win"] >= WIN_GOAL * allres["train_n"])
                     & (allres["test_win"] >= WIN_GOAL * allres["test_n"]))
     # 파일이 끝없이 커지지 않게 성적 좋은 5000줄만 남긴다 (시험 이력은 tested.txt에 따로 남아 중복 시험은 없음)
-    allres = allres.sort_values("score", ascending=False).head(5000)
+    allres = allres.sort_values("score", ascending=False).groupby("target", group_keys=False).head(5000)
     allres[fields].to_csv(res_path, index=False)
     enough = allres[(allres["train_n"] >= MIN_TRAIN_N) & (allres["test_n"] >= MIN_TEST_N)]
     today_rows = enough[enough["date"] == today]
 
     L = [f"# 스윙 보조지표 연구 {today}", "",
-         f"목표: 매수 다음 날 시가 기준 **10거래일 안에 +10%**, 승률 80% 이상 / 대상: "
+         f"목표: 매수 다음 날 시가 기준 **10거래일 안에 +10%**, 승률 80% 이상 (+5%·+7% 목표도 함께 집계) / 대상: "
          + ", ".join(f"{TICKERS[t]}({t})" for t in data), "",
          f"오늘 나스닥 국면: **{'상승장' if nq_now == 'up' else '하락장'}** "
          "(종합지수가 50일선 위 + 50일선 상승이면 상승장)", "",
@@ -302,14 +323,19 @@ def main():
          "## 기준선: 아무 날이나 샀을 때 +10% 성공률", ""]
     for t, (bw, bn, s, e) in base.items():
         L.append(f"- {TICKERS[t]}: {pct(bw, bn)} · 데이터 {s} ~ {e}")
+    L += _today_signals(panel)
     L += ["", f"## 목표 통과 조합 (학습·검증 모두 80% 이상, 신호 학습 {MIN_TRAIN_N}회·검증 {MIN_TEST_N}회 이상)", ""]
-    ok = allres[allres["ok"]].sort_values("score", ascending=False)
+    ok = allres[allres["ok"]].sort_values("score", ascending=False).drop_duplicates(["combo", "target"])
     if ok.empty:
         L.append("아직 없음. (아래 후보는 목표에 못 미친 가장 좋은 조합)")
-    for reg_name, label in (("up", "상승장"), ("down", "하락장")):
-        L += ["", f"## {label} 상위 조합 (누적, 통계적으로 보수적인 승률 하한 순)", "",
+    for _, r in ok.head(10).iterrows():
+        L.append(f"- ✅ [+{r['target']}% · {'상승장' if r['regime'] == 'up' else '하락장'}] {describe(r['combo'])}: "
+                 f"학습 {pct(r['train_win'], r['train_n'])}, 검증 {pct(r['test_win'], r['test_n'])}")
+    for tg_pct, reg_name, label in [(t, g, l) for t in (10, 7, 5) for g, l in (("up", "상승장"), ("down", "하락장"))]:
+        L += ["", f"## +{tg_pct}% 목표 · {label} 상위 조합 (누적, 통계적으로 보수적인 승률 하한 순)", "",
               "| 조합 | 학습 승률 | 검증 승률 | 평균 도달일 | 평균 최대하락 | 종목별 |", "|---|---|---|---|---|---|"]
-        top = enough[enough["regime"] == reg_name].sort_values("score", ascending=False).drop_duplicates("combo").head(5)
+        sel = enough[(enough["regime"] == reg_name) & (enough["target"] == tg_pct)]
+        top = sel.sort_values("score", ascending=False).drop_duplicates("combo").head(3 if tg_pct != 10 else 5)
         for _, r in top.iterrows():
             L.append(f"| {'✅ ' if r['ok'] else ''}{describe(r['combo'])} | {pct(r['train_win'], r['train_n'])} | "
                      f"{pct(r['test_win'], r['test_n'])} | {r['avg_days']}일 | {r['avg_mdd']}% | {r['tickers']} |")
@@ -318,7 +344,7 @@ def main():
     best_today = today_rows.sort_values("score", ascending=False).head(3)
     L += ["", "## 오늘 새로 찾은 조합 중 최고", ""]
     for _, r in best_today.iterrows():
-        L.append(f"- [{'상승장' if r['regime'] == 'up' else '하락장'}] {describe(r['combo'])}: "
+        L.append(f"- [+{r['target']}% · {'상승장' if r['regime'] == 'up' else '하락장'}] {describe(r['combo'])}: "
                  f"학습 {pct(r['train_win'], r['train_n'])}, 검증 {pct(r['test_win'], r['test_n'])}")
     if best_today.empty:
         L.append("- 신호가 충분한 조합 없음")
@@ -327,7 +353,8 @@ def main():
           "- 매일 수백 개를 시험하면 우연히 승률이 높게 나오는 조합이 반드시 생긴다(과최적화). "
           "신호 수가 적은 조합의 80%는 믿기 어렵다.",
           "- 스페이스X는 2026-06 상장이라 데이터가 짧아 검증 구간에만 일부 들어간다.",
-          "- 성공 = 보유 기간 중 고가가 +10%에 닿음(지정가 익절). 수수료·슬리피지 미반영. 투자 권유 아님."]
+          "- 성공 = 보유 기간 중 고가가 목표(+5/+7/+10%)에 닿음(지정가 익절). 수수료·슬리피지 미반영. 투자 권유 아님.",
+          "- 2026-12-20부터 변동성 지표(ATR/종가)가 12개 지표에 추가돼 13개가 됐다."]
     md = "\n".join(L) + "\n"
     (out / "reports" / f"{today}.md").write_text(md, encoding="utf-8")
     (out / "latest.md").write_text(md, encoding="utf-8")
