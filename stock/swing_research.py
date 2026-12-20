@@ -63,15 +63,20 @@ INDICATORS = {
     "ATRP14": "변동성 ATR(14)/종가",  # 2026-12-20 추가: +10% 도달에 가장 큰 영향
 }
 MODES = {"rev": "낮을 때", "trd": "높을 때"}
+# 2026-12-21 추가: 4종목에서 80%가 나온 조합이 다른 대형주에서도 통하는지 보는 3단계 검증용.
+# (12-21 확인: 4종목 +5% 통과 조합 4개가 이 종목들에서는 기준선 이하 → 과최적화 걸러내기 필요)
+HOLDOUT = ["AMD", "META", "AMZN", "AVGO", "NFLX", "MU", "GOOGL", "AAPL", "MSFT", "SMCI"]
+HOLDOUT_MIN_N = 30
+HOLDOUT_EDGE = 0.10   # 다른 대형주에서 기준선보다 10%p 이상 높아야 최종 통과
 
 
 # ---------------------------------------------------------------- 데이터
 
-def fetch() -> tuple[dict[str, pd.DataFrame], pd.Series]:
+def fetch(tickers=None) -> tuple[dict[str, pd.DataFrame], pd.Series]:
     import yfinance as yf
 
     data = {}
-    for t in TICKERS:
+    for t in (tickers or TICKERS):
         try:
             df = yf.Ticker(t).history(period="10y", auto_adjust=True)
         except Exception as e:  # noqa: BLE001
@@ -260,6 +265,44 @@ def _today_signals(panel: pd.DataFrame) -> list[str]:
     return L
 
 
+# ---------------------------------------------------------------- 다른 대형주 검증 (3단계)
+
+def _holdout_panel(reg: pd.Series) -> pd.DataFrame | None:
+    try:
+        data, _ = fetch(HOLDOUT)
+    except Exception as e:  # noqa: BLE001
+        print(f"다른 대형주 시세 실패: {e}", file=sys.stderr)
+        return None
+    frames = []
+    for t, df in data.items():
+        f = indicators(df)
+        for tg in TARGETS:
+            f = f.join(outcomes(df, tg)[["win"]].rename(columns={"win": f"win_{int(tg * 100)}"}))
+        f["regime"] = reg.reindex(f.index, method="ffill")
+        f["ticker"] = t
+        frames.append(f.dropna(subset=list(INDICATORS) + ["regime"]))
+    return pd.concat(frames) if frames else None
+
+
+def _holdout_eval(hp, key: str, target: int, regime_name: str) -> tuple[int, int, float]:
+    if hp is None:
+        return 0, 0, 0.0
+    legs_txt, th = key.split("@")
+    s = np.zeros(len(hp))
+    for leg in legs_txt.split("+"):
+        n, m, w = leg.split(":")
+        x = hp[n].to_numpy()
+        s = s + int(w) / 100 * (x if m == "trd" else 1 - x)
+    th = float(th)
+    tick = hp["ticker"].to_numpy()
+    prev = np.r_[np.nan, s[:-1]]
+    winc = hp[f"win_{target}"].to_numpy()
+    in_reg = (hp["regime"] == regime_name).to_numpy() & ~np.isnan(winc)
+    sig = (s >= th) & (prev < th) & np.r_[False, tick[1:] == tick[:-1]] & in_reg
+    base = float(np.nanmean(winc[in_reg])) if in_reg.any() else 0.0
+    return int(winc[sig].sum()), int(sig.sum()), base
+
+
 # ---------------------------------------------------------------- 실행
 
 def main():
@@ -286,6 +329,7 @@ def main():
         base[t] = (int(done["win"].sum()), len(done), df.index[0].strftime("%Y-%m-%d"), df.index[-1].strftime("%Y-%m-%d"))
     panel = pd.concat(frames)
     nq_now = reg.iloc[-1]
+    hold_panel = _holdout_panel(reg)
 
     tested_path = out / "tested.txt"
     tested = set(tested_path.read_text().split()) if tested_path.exists() else set()
@@ -328,9 +372,22 @@ def main():
     ok = allres[allres["ok"]].sort_values("score", ascending=False).drop_duplicates(["combo", "target"])
     if ok.empty:
         L.append("아직 없음. (아래 후보는 목표에 못 미친 가장 좋은 조합)")
-    for _, r in ok.head(10).iterrows():
-        L.append(f"- ✅ [+{r['target']}% · {'상승장' if r['regime'] == 'up' else '하락장'}] {describe(r['combo'])}: "
-                 f"학습 {pct(r['train_win'], r['train_n'])}, 검증 {pct(r['test_win'], r['test_n'])}")
+    else:
+        L.append("4종목 학습·검증을 통과한 조합을 다른 대형주 10개에도 적용해 본다. "
+                 f"그곳에서도 기준선보다 {int(HOLDOUT_EDGE * 100)}%p 이상 높아야 🏆 최종 통과.")
+        L.append("")
+    final = 0
+    for _, r in ok.head(15).iterrows():
+        hw, hn, hb = _holdout_eval(hold_panel, r["combo"], int(r["target"]), r["regime"])
+        good = hn >= HOLDOUT_MIN_N and hw / hn >= hb + HOLDOUT_EDGE
+        final += good
+        htxt = f"다른 대형주 {pct(hw, hn)} (기준 {hb * 100:.0f}%)" if hn else "다른 대형주 신호 없음"
+        L.append(f"- {'🏆' if good else '✅'} [+{r['target']}% · {'상승장' if r['regime'] == 'up' else '하락장'}] "
+                 f"{describe(r['combo'])}: 학습 {pct(r['train_win'], r['train_n'])}, "
+                 f"검증 {pct(r['test_win'], r['test_n'])}, {htxt}")
+    if not ok.empty:
+        L.append("")
+        L.append(f"최종 통과(🏆): {final}개" + ("" if final else " — 4종목에서만 맞는 과최적화 가능성이 큼"))
     for tg_pct, reg_name, label in [(t, g, l) for t in (10, 7, 5) for g, l in (("up", "상승장"), ("down", "하락장"))]:
         L += ["", f"## +{tg_pct}% 목표 · {label} 상위 조합 (누적, 통계적으로 보수적인 승률 하한 순)", "",
               "| 조합 | 학습 승률 | 검증 승률 | 평균 도달일 | 평균 최대하락 | 종목별 |", "|---|---|---|---|---|---|"]
