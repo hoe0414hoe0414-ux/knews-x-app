@@ -262,6 +262,19 @@ def _today_signals(panel: pd.DataFrame) -> list[str]:
         L.append(f"- {TICKERS.get(t, t)} ({g.index[-1]:%m-%d} 종가 기준): "
                  + ("🔔 **신호 있음**" if ok else "신호 없음")
                  + f" · 이격도 {last['MA20DEV']:.2f}, DMI {last['DIDIFF']:.2f}, 변동성 {last['ATRP14']:.2f} (최근 1년 백분위)")
+    # 2026-12-22 사장님 지시로 보관한 65% 규칙 (13개 대형주·학습/검증 모두 65% 이상, +10% 익절·최대 15일 보유)
+    # 상세: Claude 프로젝트 파일 kept-indicators/65퍼센트_보조지표_보관.md
+    kept = {
+        "K1 돌파형": lambda x: x["MACDH"] >= 0.8 and x["ADX14"] >= 0.9 and x["ROC10"] >= 0.8,
+        "K2 급락반등형": lambda x: x["MA20DEV"] <= 0.2 and x["ADX14"] >= 0.8 and x["ROC10"] <= 0.1,
+        "K3 과매도형": lambda x: x["RSI14"] <= 0.2 and x["STOCH14"] <= 0.2 and x["ADX14"] >= 0.9,
+    }
+    L += ["", "## 보관 규칙(65%) 오늘 신호 — 변동성 ATR/종가 4% 이상일 때만, 다음 날 시가 매수·+10% 익절·최대 15일", ""]
+    for t, g in panel.groupby("ticker"):
+        last = g.iloc[-1]
+        hits = [k for k, f in kept.items() if last["ATR_ABS"] >= 0.04 and f(last)]
+        L.append(f"- {TICKERS.get(t, t)}: " + ("🔔 **" + ", ".join(hits) + "**" if hits else "신호 없음")
+                 + f" (변동성 {last['ATR_ABS'] * 100:.1f}%)")
     return L
 
 
