@@ -275,6 +275,18 @@ def _today_signals(panel: pd.DataFrame) -> list[str]:
         hits = [k for k, f in kept.items() if last["ATR_ABS"] >= 0.04 and f(last)]
         L.append(f"- {TICKERS.get(t, t)}: " + ("🔔 **" + ", ".join(hits) + "**" if hits else "신호 없음")
                  + f" (변동성 {last['ATR_ABS'] * 100:.1f}%)")
+    # 2026-12-23 연구: K2가 시장 공포 구간(VIX≥25 또는 나스닥100이 60일 고점 대비 −10% 이하)에서
+    # 독립 신호 승률 59% → 69~70%로 오름. 오늘 시장이 그 구간인지 함께 표시한다.
+    try:
+        import yfinance as yf
+        vix = float(yf.Ticker("^VIX").history(period="5d")["Close"].dropna().iloc[-1])
+        q = yf.Ticker("QQQ").history(period="6mo")["Close"].dropna()
+        qdd = float(q.iloc[-1] / q.iloc[-60:].max() - 1)
+        fear = vix >= 25 or qdd <= -0.10
+        L.append(f"- 시장 공포 구간: {'**예**' if fear else '아니오'} (VIX {vix:.1f}, 나스닥100 60일 고점 대비 {qdd * 100:+.1f}%)"
+                 " — 공포 구간에서 K2 신호는 과거 승률 약 70%")
+    except Exception as e:  # noqa: BLE001
+        L.append(f"- 시장 공포 구간: 확인 실패 ({e.__class__.__name__})")
     return L
 
 
