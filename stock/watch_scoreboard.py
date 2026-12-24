@@ -24,6 +24,7 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import swing_research as S  # noqa: E402
+import watch_daily as D  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent
 GAP = 10
@@ -102,7 +103,7 @@ def combo_signal(f: pd.DataFrame, key: str, regime_name: str) -> pd.Series:
 
 # ---------------------------------------------------------------- 분석가 의견
 
-def analyst(ticker: str):
+def analyst(ticker: str, full: bool = False):
     """Yahoo Finance 분석가 의견 분포(이번 달). 반환: (적극추천, 전체, 분포 문자열) 또는 None"""
     try:
         import yfinance as yf
@@ -116,6 +117,8 @@ def analyst(ticker: str):
         total = sum(vals)
         if total == 0:
             return None
+        if full:
+            return vals[0], vals[1], vals[2], vals[3] + vals[4], total
         return vals[0], total, f"적극매수 {vals[0]} · 매수 {vals[1]} · 보유 {vals[2]} · 매도 {vals[3] + vals[4]}"
     except Exception as e:  # noqa: BLE001
         print(f"{ticker} 분석가 의견 실패: {e}", file=sys.stderr)
@@ -181,6 +184,7 @@ def main():
           "|---" * (len(lib_names) + 2) + "|"]
     detail = []
     today_hits = []
+    frames, names = {}, {}
     for w in watch:
         t, name = w["ticker"], w.get("name", w["ticker"])
         df = data.get(t)
@@ -197,6 +201,7 @@ def main():
         f["fear"] = fear_series(f.index)
         f = f.dropna(subset=list(S.INDICATORS) + ["regime"])
         df = df.loc[f.index]
+        frames[t], names[t] = (df, f), name
         cells, rows, best = [], [], None
         for nm, (desc, fn, tg, hold) in LIBRARY.items():
             sig = fn(f)
@@ -233,6 +238,22 @@ def main():
         detail.append("")
 
     L += ["", "## 오늘 신호", ""] + ([f"- 🔔 {h}" for h in today_hits] or ["- 없음"])
+
+    # ---- 매일 새벽 할 일 4가지 (2026-12-25 사장님 지시)
+    L += [""] + D.update_log(out, frames, names, today)
+    hold_frames = {}
+    try:
+        hold_t = [t for t in S.HOLDOUT if t not in frames]
+        hdata, _ = S.fetch(hold_t)
+        for t, hdf in hdata.items():
+            hf = S.indicators(hdf)
+            hf["regime"] = reg.reindex(hf.index, method="ffill")
+            hf = hf.dropna(subset=list(S.INDICATORS) + ["regime"])
+            hold_frames[t] = (hdf.loc[hf.index], hf)
+    except Exception as e:  # noqa: BLE001
+        print(f"다른 대형주 시세 실패: {e}", file=sys.stderr)
+    L += D.research_variants(out, frames, hold_frames, today)
+    L += D.watch_analysts(out, cfg.get("extra") or [], analyst, today)
 
     # 분석가 의견
     L += ["", "## 분석가 의견 (Yahoo Finance, 이번 달 의견 분포)", "",

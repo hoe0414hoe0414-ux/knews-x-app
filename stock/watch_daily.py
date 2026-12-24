@@ -1,0 +1,296 @@
+"""관찰 종목 10개 매일 새벽 작업 (2026-12-25 사장님 지시 4가지). watch_scoreboard.py 가 불러 쓴다.
+
+1. 1번 지표의 실전 신호를 매일 기록하고, 결과(성공/실패)를 채워 누적 승률을 낸다 → watch/signals_log.csv
+2. 1번의 요소(지표·비중·기준선)를 바꾼 변형을 매일 수백 개 시험 → watch/variants.csv (누적, 중복 없음)
+3. 나스닥 상승장·하락장별로 가장 믿을 만한 지표를 골라 추천 기준을 정한다
+4. 적극 추천 종목 2개의 분석가 의견 변화를 감시한다 → watch/analyst_base.json (선정 당시 기준값)
+
+과거 데이터 결과이며 투자 권유가 아니다.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+import swing_research as S
+
+BASE_LEGS = (("ATRP14", "trd", 0.30), ("DIDIFF", "rev", 0.55), ("MFI14", "trd", 0.15))
+BASE_TH = 0.85
+BASE_KEY = "ATRP14:trd:30+DIDIFF:rev:55+MFI14:trd:15@0.85|down|5"
+VARIANTS_PER_NIGHT = 400
+MIN_N = 20          # 변형 채택에 필요한 최소 독립 신호 (관찰 종목 합계)
+GAP = 10
+
+
+def wilson_low(w: int, n: int, z: float = 1.64) -> float:
+    if n == 0:
+        return 0.0
+    p = w / n
+    return (p + z * z / (2 * n) - z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n))) / (1 + z * z / n)
+
+
+# ---------------------------------------------------------------- 공통: 신호·결과
+
+def score(f: pd.DataFrame, legs) -> pd.Series:
+    return sum(w * (f[n] if m == "trd" else 1 - f[n]) for n, m, w in legs)
+
+
+def signal(f: pd.DataFrame, legs, th: float, regime: str) -> pd.Series:
+    s = score(f, legs)
+    sig = (s >= th) & (s.shift() < th)
+    if regime in ("up", "down"):
+        sig &= f["regime"] == regime
+    return sig.fillna(False)
+
+
+def outcomes(df: pd.DataFrame, sig: pd.Series, target: float, hold: int = 10):
+    """독립 신호 결과 목록: (신호일, 승 1/0 또는 None=진행 중)"""
+    o, h = df["Open"].to_numpy(), df["High"].to_numpy()
+    out, last = [], -99
+    for p in df.index.get_indexer(sig.index[sig.to_numpy()]):
+        if p - last <= GAP:
+            last = p
+            continue
+        last = p
+        if p + 1 + hold > len(df):
+            out.append((df.index[p], None))
+        else:
+            e = o[p + 1]
+            out.append((df.index[p], int((h[p + 1:p + 1 + hold] >= e * (1 + target)).any())))
+    return out
+
+
+def key_of(legs, th, regime, target) -> str:
+    return "+".join(f"{n}:{m}:{int(round(w * 100))}" for n, m, w in legs) + f"@{th:.2f}|{regime}|{int(target * 100)}"
+
+
+def parse_key(key: str):
+    body, regime, target = key.split("|")
+    legs_txt, th = body.split("@")
+    legs = tuple((n, m, int(w) / 100) for n, m, w in (x.split(":") for x in legs_txt.split("+")))
+    return legs, float(th), regime, int(target) / 100
+
+
+def describe(key: str) -> str:
+    legs, th, regime, target = parse_key(key)
+    reg = {"up": "상승장", "down": "하락장", "any": "국면 무관"}[regime]
+    parts = " + ".join(f"{S.INDICATORS[n]} {S.MODES[m]} {int(round(w * 100))}%" for n, m, w in legs)
+    return f"[{reg} · +{int(target * 100)}%] {parts} → 점수 {th:.2f} 돌파"
+
+
+# ---------------------------------------------------------------- 1. 실전 신호 누적 기록
+
+def update_log(out_dir: Path, frames: dict, names: dict, today: str) -> list[str]:
+    path = out_dir / "signals_log.csv"
+    cols = ["signal_date", "ticker", "name", "entry_date", "entry_price", "target_price", "deadline", "status", "result_date"]
+    log = pd.read_csv(path, dtype=str) if path.exists() else pd.DataFrame(columns=cols)
+    legs, th, regime, target = parse_key(BASE_KEY)
+    for t, (df, f) in frames.items():
+        sig = signal(f, legs, th, regime)
+        # 최근 15거래일 안의 신호만 새로 기록한다 (처음 켤 때도 과거 전체가 아니라 실전 기록만 쌓이게)
+        recent = sig[sig].index[sig[sig].index >= df.index[max(len(df) - 15, 0)]]
+        for d in recent:
+            ds = f"{d:%Y-%m-%d}"
+            if ((log["ticker"] == t) & (log["signal_date"] == ds)).any():
+                continue
+            prev = log[log["ticker"] == t]
+            if len(prev) and (d - pd.Timestamp(prev["signal_date"].max())).days <= 14:
+                continue  # 직전 신호와 10거래일 안이면 같은 신호로 본다
+            log.loc[len(log)] = [ds, t, names[t], "", "", "", "", "매수 대기", ""]
+    # 결과 채우기
+    for i, r in log.iterrows():
+        if r["status"] in ("성공", "실패") or r["ticker"] not in frames:
+            continue
+        df = frames[r["ticker"]][0]
+        p = df.index.searchsorted(pd.Timestamp(r["signal_date"]))
+        if p + 1 >= len(df):
+            continue
+        e = float(df["Open"].iloc[p + 1])
+        log.at[i, "entry_date"] = f"{df.index[p + 1]:%Y-%m-%d}"
+        log.at[i, "entry_price"] = f"{e:.2f}"
+        log.at[i, "target_price"] = f"{e * (1 + target):.2f}"
+        end = min(p + 1 + 10, len(df))
+        log.at[i, "deadline"] = f"{df.index[p + 10]:%Y-%m-%d}" if p + 10 < len(df) else "10거래일 뒤"
+        hit = np.nonzero(df["High"].to_numpy()[p + 1:end] >= e * (1 + target))[0]
+        if len(hit):
+            log.at[i, "status"], log.at[i, "result_date"] = "성공", f"{df.index[p + 1 + hit[0]]:%Y-%m-%d}"
+        elif end - (p + 1) >= 10:
+            log.at[i, "status"], log.at[i, "result_date"] = "실패", f"{df.index[end - 1]:%Y-%m-%d}"
+        else:
+            log.at[i, "status"] = "진행 중"
+    log = log.sort_values("signal_date")
+    log.to_csv(path, index=False)
+
+    done = log[log["status"].isin(["성공", "실패"])]
+    wins = int((done["status"] == "성공").sum())
+    L = ["## 1. 1번 지표 실전 누적 기록 (2026-12-25부터, 다음 날 시가 매수 · +5% 익절 · 10거래일)", "",
+         f"누적 실전 승률: **{wins / len(done) * 100:.0f}% ({wins}/{len(done)})**" if len(done)
+         else "누적 실전 승률: 아직 결과가 난 신호 없음", ""]
+    if len(log):
+        L += ["| 신호일 | 종목 | 매수일 | 매수가 | 목표가 | 기한 | 상태 |", "|---|---|---|---|---|---|---|"]
+        for _, r in log.tail(15).iloc[::-1].iterrows():
+            st = r["status"] + (f" ({r['result_date']})" if isinstance(r["result_date"], str) and r["result_date"] else "")
+            L.append(f"| {r['signal_date']} | {r['name']} | {r['entry_date'] or '-'} | {r['entry_price'] or '-'} | "
+                     f"{r['target_price'] or '-'} | {r['deadline'] or '-'} | {st} |")
+    return L
+
+
+# ---------------------------------------------------------------- 2·3. 1번 변형 연구 + 국면별 추천
+
+def mutate(rng, legs, th, regime):
+    legs = [list(x) for x in legs]
+    names = list(S.INDICATORS)
+    op = rng.integers(0, 5)
+    if op == 0:  # 비중 이동
+        i, j = rng.choice(len(legs), 2, replace=False)
+        d = rng.choice([0.05, 0.10, 0.15])
+        if legs[i][2] - d >= 0.05:
+            legs[i][2] -= d
+            legs[j][2] += d
+    elif op == 1:  # 기준선
+        th = float(rng.choice([0.75, 0.80, 0.85, 0.90, 0.95]))
+    elif op == 2:  # 지표 하나 바꾸기
+        i = rng.integers(len(legs))
+        used = {x[0] for x in legs}
+        cand = [n for n in names if n not in used]
+        legs[i][0] = str(rng.choice(cand))
+        legs[i][1] = str(rng.choice(["trd", "rev"]))
+    elif op == 3:  # 방향 뒤집기
+        i = rng.integers(len(legs))
+        legs[i][1] = "rev" if legs[i][1] == "trd" else "trd"
+    else:  # 국면
+        regime = str(rng.choice(["up", "down", "any"]))
+    if rng.random() < 0.3 and len(legs) == 3:  # 가끔 지표 하나 빼기
+        k = rng.integers(3)
+        w = legs.pop(k)[2]
+        legs[0][2] += w
+    tot = sum(x[2] for x in legs)
+    legs = tuple(sorted((n, m, round(w / tot * 20) / 20) for n, m, w in legs))
+    if abs(sum(w for _, _, w in legs) - 1) > 1e-6 or any(w <= 0 for _, _, w in legs):
+        return None
+    return legs, th, regime
+
+
+def eval_pool(frames: dict, legs, th, regime, target):
+    w = n = wt = nt = 0
+    for df, f in frames.values():
+        for d, r in outcomes(df, signal(f, legs, th, regime), target):
+            if r is None:
+                continue
+            w, n = w + r, n + 1
+            if d >= S.SPLIT:
+                wt, nt = wt + r, nt + 1
+    return w, n, wt, nt
+
+
+def research_variants(out_dir: Path, frames: dict, hold_frames: dict, today: str) -> list[str]:
+    path = out_dir / "variants.csv"
+    cols = ["date", "key", "w", "n", "test_w", "test_n", "hold_w", "hold_n", "score"]
+    V = pd.read_csv(path) if path.exists() else pd.DataFrame(columns=cols)
+    seen = set(V["key"])
+    rng = np.random.default_rng(int(hashlib.sha256(("v" + today).encode()).hexdigest()[:8], 16))
+    # 출발점: 1번 + 지금까지 상위 변형들 (좋은 쪽으로 조금씩 옮겨 가는 탐색)
+    seeds = [parse_key(BASE_KEY)[:3]]
+    if len(V):
+        for k in V.sort_values("score", ascending=False)["key"].head(20):
+            seeds.append(parse_key(k)[:3])
+    rows = []
+    base_l, base_t, base_r, _ = parse_key(BASE_KEY)
+    todo = [(base_l, base_t, base_r)] if BASE_KEY not in seen else []
+    tries = 0
+    while len(todo) < VARIANTS_PER_NIGHT and tries < VARIANTS_PER_NIGHT * 20:
+        tries += 1
+        sd = seeds[rng.integers(len(seeds))]
+        m = mutate(rng, *sd)
+        if m is None:
+            continue
+        if rng.random() < 0.3:  # 두 번 바꾸기
+            m = mutate(rng, *m) or m
+        k = key_of(*m, 0.05)
+        if k in seen:
+            continue
+        seen.add(k)
+        todo.append(m)
+    for legs, th, regime in todo:
+        w, n, wt, nt = eval_pool(frames, legs, th, regime, 0.05)
+        if n < MIN_N:
+            continue
+        hw, hn, _, _ = eval_pool(hold_frames, legs, th, regime, 0.05) if hold_frames else (0, 0, 0, 0)
+        # 점수: 관찰 종목과 다른 대형주 중 더 나쁜 쪽의 보수적 하한 (한쪽에서만 좋은 우연을 거른다)
+        sc = min(wilson_low(w, n), wilson_low(hw, hn) if hn >= MIN_N else 0.0)
+        rows.append([today, key_of(legs, th, regime, 0.05), w, n, wt, nt, hw, hn, round(sc, 4)])
+    V = pd.concat([V, pd.DataFrame(rows, columns=cols)], ignore_index=True)
+    V = V.sort_values("score", ascending=False).drop_duplicates("key").head(3000)
+    V.to_csv(path, index=False)
+
+    def pct(a, b):
+        return f"{a / b * 100:.0f}% ({int(a)}/{int(b)})" if b else "-"
+
+    base = V[V["key"] == BASE_KEY]
+    L = ["", f"## 2. 1번 변형 연구 (오늘 {len(rows)}개 시험 · 누적 {len(V)}개 · +5% 목표, 10거래일)", "",
+         "점수 = 관찰 종목 10개와 다른 대형주 10개 중 더 나쁜 쪽의 보수적 승률 하한. 두 곳 모두에서 좋아야 위로 올라온다.", ""]
+    if len(base):
+        b = base.iloc[0]
+        L.append(f"- 기준(1번): 관찰 종목 {pct(b.w, b.n)} · 검증 구간 {pct(b.test_w, b.test_n)} · 다른 대형주 {pct(b.hold_w, b.hold_n)}")
+    L += ["", "| 순위 | 변형 | 관찰 종목 | 검증 구간(2024-07~) | 다른 대형주 |", "|---|---|---|---|---|"]
+    for i, (_, r) in enumerate(V.head(8).iterrows(), 1):
+        L.append(f"| {i} | {'⭐ ' if r['key'] == BASE_KEY else ''}{describe(r['key'])} | {pct(r.w, r.n)} | "
+                 f"{pct(r.test_w, r.test_n)} | {pct(r.hold_w, r.hold_n)} |")
+
+    # 3. 국면별 추천
+    L += ["", "## 3. 나스닥 국면별 추천 지표 (변형 연구 누적 결과에서 자동 선정)", "",
+          "기준: 관찰 종목 승률 75% 이상 + 다른 대형주에서도 70% 이상 + 각각 독립 신호 20번 이상, 그중 점수 1위", ""]
+    for reg, label in (("up", "상승장"), ("down", "하락장")):
+        cand = V[V["key"].str.contains(f"\\|{reg}\\|") | V["key"].str.contains("\\|any\\|")].copy()
+        cand = cand[(cand.w / cand.n >= 0.75) & (cand.hold_n >= MIN_N) & (cand.hold_w / cand.hold_n.clip(lower=1) >= 0.70)]
+        if cand.empty:
+            L.append(f"- **나스닥 {label}**: 기준을 넘는 지표 아직 없음" + (" → 1번 사용" if reg == "down" else " → 매수 쉬기 권장"))
+        else:
+            r = cand.iloc[0]
+            L.append(f"- **나스닥 {label}**: {describe(r['key'])} — 관찰 종목 {pct(r.w, r.n)}, 다른 대형주 {pct(r.hold_w, r.hold_n)}")
+    return L
+
+
+# ---------------------------------------------------------------- 4. 적극 추천 종목 의견 감시
+
+def watch_analysts(out_dir: Path, extra: list, analyst_fn, today: str) -> list[str]:
+    """선정 당시 Yahoo 분포를 기준값으로 저장하고, 같은 Yahoo 자료끼리 비교한다 (출처가 달라 생기는 차이를 막기 위해)."""
+    path = out_dir / "analyst_base.json"
+    base = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    L = ["", "## 4. 적극 추천 종목 의견 감시 (Yahoo Finance 분포, 선정 당시와 같은 출처끼리 비교)", "",
+         "선정 기준(적극 추천 절반 이상)은 S&P Global 자료였지만 매일 받을 수 없어, Yahoo 자료의 **변화**로 감시한다. "
+         "적극 추천 비율이 선정 때보다 10%p 넘게 떨어지거나, 매도 의견이 생기거나, 전체 중 매수 계열(적극+매수) 비율이 70% 아래면 ⚠️.", "",
+         "| 종목 | 선정 당시 (Yahoo) | 오늘 | 판정 |", "|---|---|---|---|"]
+    alerts = []
+    for w in extra:
+        t, name = w["ticker"], w.get("name", w["ticker"])
+        a = analyst_fn(t, full=True)
+        if a is None:
+            L.append(f"| {name} | {base.get(t, {}).get('text', '-')} | 자료 없음 | 확인 불가 |")
+            continue
+        sb, b, hd, sl, tot = a
+        cur = {"date": today, "sb": sb, "b": b, "hold": hd, "sell": sl, "total": tot,
+               "text": f"적극 {sb}/{tot} ({sb / tot * 100:.0f}%) · 매수 {b} · 보유 {hd} · 매도 {sl}"}
+        if t not in base:
+            base[t] = cur
+        b0 = base[t]
+        reasons = []
+        if sb / tot < b0["sb"] / b0["total"] - 0.10:
+            reasons.append("적극 추천 비율 하락")
+        if sl > b0["sell"]:
+            reasons.append("매도 의견 증가")
+        if (sb + b) / tot < 0.70:
+            reasons.append("매수 계열 70% 미만")
+        if reasons:
+            alerts.append(f"{name}({t})")
+        L.append(f"| {name} | {b0['text']} ({b0['date']}) | {cur['text']} | {'⚠️ ' + ', '.join(reasons) if reasons else '유지'} |")
+    path.write_text(json.dumps(base, ensure_ascii=False, indent=1), encoding="utf-8")
+    L.append("")
+    L.append(f"**교체 필요: {', '.join(alerts)}** → Claude가 오늘 오전 새 후보를 찾아 보고" if alerts else "교체 필요 없음")
+    return L
