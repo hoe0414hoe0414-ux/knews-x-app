@@ -61,6 +61,13 @@ jobs:
           pip install --quiet -r stock/requirements.txt
           python stock/swing_research.py
 
+      - name: 관찰 종목별 성적표
+        if: steps.prev.outputs.skip != 'true'
+        continue-on-error: true
+        env:
+          REPORT_DIR: swing-research
+        run: python stock/watch_scoreboard.py
+
       - name: 결과 저장 (swing-research 브랜치)
         if: steps.prev.outputs.skip != 'true'
         env:
