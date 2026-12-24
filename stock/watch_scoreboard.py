@@ -187,9 +187,9 @@ def main():
         if df is None or len(df) < MIN_DAYS + 5:
             days = 0 if df is None else len(df)
             L.append(f"| {name} | " + " | ".join(["-"] * len(lib_names))
-                     + f" | 데이터 부족 (상장 {days}거래일, {MIN_DAYS}일 이상 필요) |")
-            detail += [f"### {name} ({t})", "", f"- 상장 {days}거래일이라 아직 지표를 계산할 수 없음. "
-                       f"약 {max(MIN_DAYS + 5 - days, 0)}거래일 뒤부터 자동으로 포함.", ""]
+                     + f" | 데이터 부족 (상장 {MIN_DAYS}거래일 미만) |")
+            detail += [f"### {name} ({t})", "", f"- 상장 {MIN_DAYS}거래일이 안 돼 아직 지표를 계산할 수 없음. "
+                       "충분히 쌓이면 자동으로 포함.", ""]
             continue
         f = S.indicators(df)
         f["ATR_ABS"] = S._atr(df) / df["Close"]
@@ -247,11 +247,12 @@ def main():
         if t in have:
             continue
         a = analyst(t)
-        if a and a[1] >= 10 and a[0] / a[1] >= 0.5:
+        if a and a[1] >= 10:
             picks.append((a[0] / a[1], t, a))
     picks.sort(reverse=True)
-    L += ["", f"### 적극 추천이 절반 이상인 후보 (후보 {len(cfg.get('screen', []))}개 중, 분석가 10명 이상)", ""]
-    L += [f"- {t}: {r * 100:.0f}% ({a[0]}/{a[1]}) · {a[2]}" for r, t, a in picks[:15]] or ["- 없음"]
+    n50 = sum(r >= 0.5 for r, _, _ in picks)
+    L += ["", f"### 적극 추천 비율 상위 (후보 {len(cfg.get('screen', []))}개 중 분석가 10명 이상, 절반 이상 {n50}개)", ""]
+    L += [f"- {'⭐ ' if r >= 0.5 else ''}{t}: {r * 100:.0f}% ({a[0]}/{a[1]}) · {a[2]}" for r, t, a in picks[:15]] or ["- 없음"]
 
     L += ["", "## 종목별 상세", ""] + detail
     L += ["## 보조지표 설명", ""] + [f"- **{k}**: {v[0]} → +{int(v[2] * 100)}% 목표, 최대 {v[3]}거래일"
