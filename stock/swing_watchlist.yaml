@@ -9,8 +9,13 @@ watch:
   - { ticker: AVGO, name: 브로드컴 }
   - { ticker: PLTR, name: 팔란티어 }
   - { ticker: SNDK, name: 샌디스크 }
-# 분석가 적극 추천(Strong Buy) 비율이 절반 이상인 종목 2개 (매일 다시 확인해서 리포트에 표시)
-extra: []
+# 분석가 적극 추천(Strong Buy) 비율이 절반 이상인 종목 2개 (2026-12-25 선정)
+# 출처: Kiplinger 2026-12-01, S&P Global Market Intelligence 의견 분포
+#   MPWR 16명 중 적극 추천 13 (81%), SNPS 26명 중 20 (77%)
+# (Yahoo Finance 분포는 적극 추천을 훨씬 적게 집계해서, 같은 기준으로는 110개 후보 중 절반 넘는 종목이 없었음)
+extra:
+  - { ticker: MPWR, name: 모놀리식 파워 시스템즈 }
+  - { ticker: SNPS, name: 시놉시스 }
 
 # '적극 추천' 비율을 확인할 후보 (미국 대형·중형 성장주)
 screen:
