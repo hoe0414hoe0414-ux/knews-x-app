@@ -1,0 +1,8 @@
+
+kr.usstock.helper.WidgetTest:.
+
+Time: 17.25
+
+OK (1 test)
+
+
