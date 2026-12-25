@@ -1,0 +1,10 @@
+<resources>
+    <color name="bg">#171A21</color>
+    <color name="text">#F1F3F7</color>
+    <color name="sub">#A5AEBD</color>
+    <color name="line">#33A5AEBD</color>
+    <color name="buy">#FF7B72</color>
+    <color name="hold">#F0BE55</color>
+    <color name="sell">#7DB4FF</color>
+    <color name="warn">#FF9A92</color>
+</resources>
