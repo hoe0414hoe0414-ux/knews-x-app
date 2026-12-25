@@ -4,6 +4,7 @@
 2. 1번의 요소(지표·비중·기준선)를 바꾼 변형을 매일 수백 개 시험 → watch/variants.csv (누적, 중복 없음)
 3. 나스닥 상승장·하락장별로 가장 믿을 만한 지표를 골라 추천 기준을 정한다
 4. 적극 추천 종목 2개의 분석가 의견 변화를 감시한다 → watch/analyst_base.json (선정 당시 기준값)
+5. 보조지표 2번(나스닥 상승장용, 1번과 별개로 새로 조합) 연구 → watch/indicator2.csv (2026-12-25 추가)
 
 과거 데이터 결과이며 투자 권유가 아니다.
 """
@@ -293,4 +294,70 @@ def watch_analysts(out_dir: Path, extra: list, analyst_fn, today: str) -> list[s
     path.write_text(json.dumps(base, ensure_ascii=False, indent=1), encoding="utf-8")
     L.append("")
     L.append(f"**교체 필요: {', '.join(alerts)}** → Claude가 오늘 오전 새 후보를 찾아 보고" if alerts else "교체 필요 없음")
+    return L
+
+
+# ---------------------------------------------------------------- 5. 보조지표 2번 연구 (2026-12-25 사장님 지시)
+# 1번은 나스닥 하락장 전용이라 상승장에는 쓸 지표가 없다. 2번은 1번을 고친 것이 아니라
+# 처음부터 새로 조합해서 '나스닥 상승장'에서 승률 80%를 노리는 별도 지표다 (사장님: "1번이 하락장에 강하다면 상승장에 강한 지표").
+
+def _random_combo(rng):
+    names = list(S.INDICATORS)
+    k = int(rng.choice([2, 3]))
+    pick = rng.choice(names, size=k, replace=False)
+    modes = rng.choice(["trd", "rev"], size=k)
+    cuts = np.sort(rng.choice(np.arange(1, 20), size=k - 1, replace=False))
+    parts = np.diff(np.concatenate([[0], cuts, [20]])) / 20
+    legs = tuple(sorted((str(n), str(m), round(float(w), 2)) for n, m, w in zip(pick, modes, parts)))
+    th = float(rng.choice([0.75, 0.80, 0.85, 0.90, 0.95]))
+    return legs, th, "up"
+
+
+def research_second(out_dir: Path, frames: dict, hold_frames: dict, today: str) -> list[str]:
+    path = out_dir / "indicator2.csv"
+    cols = ["date", "key", "w", "n", "test_w", "test_n", "hold_w", "hold_n", "score"]
+    V = pd.read_csv(path) if path.exists() else pd.DataFrame(columns=cols)
+    seen = set(V["key"])
+    rng = np.random.default_rng(int(hashlib.sha256(("i2" + today).encode()).hexdigest()[:8], 16))
+    tops = [parse_key(k)[:3] for k in V.sort_values("score", ascending=False)["key"].head(20)] if len(V) else []
+    todo, tries = [], 0
+    while len(todo) < VARIANTS_PER_NIGHT and tries < VARIANTS_PER_NIGHT * 20:
+        tries += 1
+        if tops and rng.random() < 0.5:  # 절반은 지금까지 좋은 2번 후보를 조금 바꿔 본다
+            m = mutate(rng, *tops[rng.integers(len(tops))])
+            if m is None or m[2] != "up":
+                continue
+        else:
+            m = _random_combo(rng)
+        k = key_of(*m, 0.05)
+        if k in seen:
+            continue
+        seen.add(k)
+        todo.append(m)
+    rows = []
+    for legs, th, regime in todo:
+        w, n, wt, nt = eval_pool(frames, legs, th, regime, 0.05)
+        if n < MIN_N:
+            continue
+        hw, hn, _, _ = eval_pool(hold_frames, legs, th, regime, 0.05) if hold_frames else (0, 0, 0, 0)
+        sc = min(wilson_low(w, n), wilson_low(hw, hn) if hn >= MIN_N else 0.0)
+        rows.append([today, key_of(legs, th, regime, 0.05), w, n, wt, nt, hw, hn, round(sc, 4)])
+    V = pd.concat([V, pd.DataFrame(rows, columns=cols)], ignore_index=True)
+    V = V.sort_values("score", ascending=False).drop_duplicates("key").head(3000)
+    V.to_csv(path, index=False)
+
+    def pct(a, b):
+        return f"{a / b * 100:.0f}% ({int(a)}/{int(b)})" if b else "-"
+
+    ok = V[(V.w / V.n.clip(lower=1) >= 0.80) & (V.hold_n >= MIN_N) & (V.hold_w / V.hold_n.clip(lower=1) >= 0.75)]
+    L = ["", f"## 5. 보조지표 2번 연구 — 나스닥 상승장용 새 지표 (오늘 {len(rows)}개 · 누적 {len(V)}개 · +5%, 10거래일)", "",
+         "1번(하락장 전용)과 별개로 처음부터 새로 조합. 2번 확정 기준: 관찰 종목 80% 이상 + 다른 대형주 75% 이상 + 각각 독립 신호 20번 이상.", ""]
+    if ok.empty:
+        L.append("**2번 확정: 아직 없음** (아래는 후보)")
+    else:
+        r = ok.iloc[0]
+        L.append(f"**🏅 2번 확정 후보: {describe(r['key'])}** — 관찰 종목 {pct(r.w, r.n)}, 다른 대형주 {pct(r.hold_w, r.hold_n)}")
+    L += ["", "| 순위 | 조합 | 관찰 종목 | 검증 구간(2024-07~) | 다른 대형주 |", "|---|---|---|---|---|"]
+    for i, (_, r) in enumerate(V.head(8).iterrows(), 1):
+        L.append(f"| {i} | {describe(r['key'])} | {pct(r.w, r.n)} | {pct(r.test_w, r.test_n)} | {pct(r.hold_w, r.hold_n)} |")
     return L

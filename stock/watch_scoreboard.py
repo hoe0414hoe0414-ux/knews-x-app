@@ -253,6 +253,7 @@ def main():
     except Exception as e:  # noqa: BLE001
         print(f"다른 대형주 시세 실패: {e}", file=sys.stderr)
     L += D.research_variants(out, frames, hold_frames, today)
+    L += D.research_second(out, frames, hold_frames, today)
     L += D.watch_analysts(out, cfg.get("extra") or [], analyst, today)
 
     # 분석가 의견
