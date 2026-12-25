@@ -74,6 +74,20 @@ def load(tickers: list[str]) -> tuple[dict[str, pd.DataFrame], pd.Series]:
     return data, chart_frame(S.NASDAQ)["Close"]
 
 
+def seconds_to_close(now: float, period: dict) -> float:
+    """정규장이 열려 있으면 마감 8분 뒤(마감 동시호가 반영)까지 남은 초, 아니면 0."""
+    return period["end"] + 480 - now if period["start"] <= now < period["end"] + 480 else 0
+
+
+def wait_for_close():
+    """장중에 시작됐으면 마감까지 기다린다. GitHub 예약 실행은 보통 4시간쯤 늦게 시작해서, 일찍 걸어 두고
+    일찍 시작된 날은 여기서 맞춘다."""
+    left = seconds_to_close(time.time(), chart(S.NASDAQ, "5d")["meta"]["currentTradingPeriod"]["regular"])
+    if left > 0:
+        print(f"장 마감까지 {left / 60:.0f}분 기다림", flush=True)
+        time.sleep(left)
+
+
 def unfinished_day(now: float) -> pd.Timestamp | None:
     """정규장이 아직 안 끝났으면 그날 날짜. 끝나지 않은 봉으로 신호를 내지 않기 위해 쓴다 (단축 거래일도 반영)."""
     p = chart(S.NASDAQ, "5d")["meta"]["currentTradingPeriod"]["regular"]
@@ -196,6 +210,8 @@ def main():
     cfg = yaml.safe_load((ROOT / "swing_watchlist.yaml").read_text(encoding="utf-8"))
     watch = cfg["watch"] + (cfg.get("extra") or [])
     inds = yaml.safe_load((ROOT / "widget_indicators.yaml").read_text(encoding="utf-8"))["indicators"]
+    if os.getenv("WAIT_FOR_CLOSE") == "1":
+        wait_for_close()
     now = time.time()
     data, nq = load([w["ticker"] for w in watch])
     cut = unfinished_day(now)

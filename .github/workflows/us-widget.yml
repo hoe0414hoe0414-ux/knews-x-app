@@ -1,11 +1,13 @@
 name: 미국주식도우미 위젯 분석
 
 # 미국 정규장이 끝난 직후 관찰 종목의 매수·홀딩·매도를 계산해 us-widget 브랜치의 latest.json 에 올린다.
-# 휴대폰 위젯이 이 파일을 읽는다. 마감은 한국 06:00(서머타임 05:00)이고 GitHub 예약 실행은 늦거나
-# 빠질 때가 많아서, 두 시각을 모두 덮도록 여러 번 돌린다 (여러 번 돌아도 결과는 같다).
+# 휴대폰 위젯이 이 파일을 읽는다. 마감은 한국 06:00(서머타임 05:00).
+# 이 저장소의 GitHub 예약 실행은 4시간 안팎 늦게 시작한다 (2026-12-25 확인). 그래서 마감보다 일찍 걸어 두고,
+# 장중에 시작되면 마감 8분 뒤까지 기다렸다가 분석한다. 뒤 시각들은 예비 (여러 번 돌아도 결과는 같다).
 on:
   schedule:
-    - cron: "12,32,52 20-22 * * *"   # 한국 매일 05:12 ~ 07:52
+    - cron: "7 16-20 * * *"   # 한국 01:07 ~ 05:07
+    - cron: "17 21,22 * * *"  # 한국 06:17, 07:17 (예비)
   workflow_dispatch:
   push:
     branches: [main]
@@ -19,13 +21,13 @@ permissions:
   contents: write
 
 concurrency:
-  group: us-widget
+  group: us-widget-${{ github.event_name }}  # 기다리는 예약 실행이 수동 실행을 막지 않게
   cancel-in-progress: false
 
 jobs:
   analyze:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 340
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -34,6 +36,8 @@ jobs:
           cache: pip
           cache-dependency-path: stock/requirements.txt
       - name: 분석
+        env:
+          WAIT_FOR_CLOSE: ${{ github.event_name == 'schedule' && '1' || '0' }}
         run: |
           pip install --quiet -r stock/requirements.txt
           python stock/widget_signals.py
