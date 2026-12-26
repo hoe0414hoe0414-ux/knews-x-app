@@ -1,6 +1,7 @@
 """매일 새벽 스윙(3~10거래일) 보조지표 조합 연구.
 
-대상: 테슬라(TSLA), 스페이스X(SPCX, 2026-06 상장), 팔란티어(PLTR), 엔비디아(NVDA)
+대상: stock/swing_watchlist.yaml 의 관찰 종목 10개 (watch + extra)
+  (2026-12-18~12-25는 테슬라·스페이스X·팔란티어·엔비디아 4종목 기준이었다)
 목표: "매수 후 10거래일 안에 +10% 이상" 이 나오는 매수 타점을, 승률 80% 이상으로 찾는 지표 조합.
 
 방법 (매일 밤 조합을 바꿔 가며 조금씩 연구하고, 결과를 누적한다)
@@ -34,7 +35,26 @@ import numpy as np
 import pandas as pd
 
 KST = timezone(timedelta(hours=9))
-TICKERS = {"TSLA": "테슬라", "SPCX": "스페이스X", "PLTR": "팔란티어", "NVDA": "엔비디아"}
+OLD_TICKERS = {"TSLA": "테슬라", "SPCX": "스페이스X", "PLTR": "팔란티어", "NVDA": "엔비디아"}  # 2026-12-25까지
+
+
+def _load_watchlist() -> dict[str, str]:
+    """2026-12-26 사장님 지시: 연구 대상을 관찰 종목 10개(swing_watchlist.yaml)로 맞춘다."""
+    try:
+        import yaml
+        cfg = yaml.safe_load((Path(__file__).resolve().parent / "swing_watchlist.yaml").read_text(encoding="utf-8"))
+        items = (cfg.get("watch") or []) + (cfg.get("extra") or [])
+        got = {w["ticker"]: w.get("name", w["ticker"]) for w in items}
+        if got:
+            return got
+    except Exception as e:  # noqa: BLE001
+        print(f"관찰 종목 파일 읽기 실패, 예전 4종목으로 진행: {e}", file=sys.stderr)
+    return dict(OLD_TICKERS)
+
+
+TICKERS = _load_watchlist()
+UNIVERSE = " ".join(sorted(TICKERS))          # results.csv 의 universe 열 (어느 종목 묶음 기준 성적인지)
+OLD_UNIVERSE = " ".join(sorted(OLD_TICKERS))
 NASDAQ = "^IXIC"
 TARGET = 0.10          # +10% (기본 목표)
 TARGETS = (0.05, 0.07, 0.10)  # 2026-12-20부터 +5%·+7%도 함께 집계
@@ -65,7 +85,8 @@ INDICATORS = {
 MODES = {"rev": "낮을 때", "trd": "높을 때"}
 # 2026-12-21 추가: 4종목에서 80%가 나온 조합이 다른 대형주에서도 통하는지 보는 3단계 검증용.
 # (12-21 확인: 4종목 +5% 통과 조합 4개가 이 종목들에서는 기준선 이하 → 과최적화 걸러내기 필요)
-HOLDOUT = ["AMD", "META", "AMZN", "AVGO", "NFLX", "MU", "GOOGL", "AAPL", "MSFT", "SMCI"]
+# 2026-12-26: AVGO가 관찰 종목이 되어 ORCL로 바꿈. 관찰 종목과 겹치는 종목은 자동으로 뺀다.
+HOLDOUT = [t for t in ["AMD", "META", "AMZN", "ORCL", "NFLX", "MU", "GOOGL", "AAPL", "MSFT", "SMCI"] if t not in TICKERS]
 HOLDOUT_MIN_N = 30
 HOLDOUT_EDGE = 0.10   # 다른 대형주에서 기준선보다 10%p 이상 높아야 최종 통과
 
@@ -168,6 +189,15 @@ def regime(nq: pd.Series) -> pd.Series:
 
 
 # ---------------------------------------------------------------- 조합
+
+def parse_key(key: str):
+    legs, th = key.split("@")
+    out = []
+    for leg in legs.split("+"):
+        n, m, w = leg.split(":")
+        out.append((n, m, int(w) / 100))
+    return tuple(sorted(out)), float(th)
+
 
 def combo_key(c) -> str:
     return "+".join(f"{n}:{m}:{int(round(w * 100))}" for n, m, w in c[0]) + f"@{c[1]:.2f}"
@@ -309,9 +339,22 @@ def _holdout_panel(reg: pd.Series) -> pd.DataFrame | None:
     return pd.concat(frames) if frames else None
 
 
-def _holdout_eval(hp, key: str, target: int, regime_name: str) -> tuple[int, int, float]:
+def ticker_weighted_rate(stats) -> tuple[float, float]:
+    """종목별 승률의 가중 평균 (2026-12-26 사장님 지시: 사례를 다 더하지 말고 종목별 승률을 평균,
+    표본 수에 따라 반영 비율을 둔다). 가중치 = 신호 수의 제곱근
+    (신호 수에 정비례로 가중하면 그냥 다 더한 승률과 같아지므로). 기준선도 같은 가중치로 평균한다.
+    stats: [(승리 수, 신호 수, 그 종목 기준선 승률), ...] → (가중 승률, 가중 기준선). 신호 0인 종목은 뺀다."""
+    rows = [(w / n, b, math.sqrt(n)) for w, n, b in stats if n > 0]
+    if not rows:
+        return 0.0, 0.0
+    tot = sum(k for _, _, k in rows)
+    return sum(p * k for p, _, k in rows) / tot, sum(b * k for _, b, k in rows) / tot
+
+
+def _holdout_eval(hp, key: str, target: int, regime_name: str) -> tuple[int, int, float, float]:
+    """→ (승리 합, 신호 합, 종목별 가중 승률, 같은 가중치의 기준선)"""
     if hp is None:
-        return 0, 0, 0.0
+        return 0, 0, 0.0, 0.0
     legs_txt, th = key.split("@")
     s = np.zeros(len(hp))
     for leg in legs_txt.split("+"):
@@ -324,8 +367,13 @@ def _holdout_eval(hp, key: str, target: int, regime_name: str) -> tuple[int, int
     winc = hp[f"win_{target}"].to_numpy()
     in_reg = (hp["regime"] == regime_name).to_numpy() & ~np.isnan(winc)
     sig = (s >= th) & (prev < th) & np.r_[False, tick[1:] == tick[:-1]] & in_reg
-    base = float(np.nanmean(winc[in_reg])) if in_reg.any() else 0.0
-    return int(winc[sig].sum()), int(sig.sum()), base
+    stats = []
+    for t in np.unique(tick):
+        m = tick == t
+        if (m & in_reg).any():
+            stats.append((int(winc[sig & m].sum()), int((sig & m).sum()), float(winc[m & in_reg].mean())))
+    rate, base = ticker_weighted_rate(stats)
+    return int(winc[sig].sum()), int(sig.sum()), rate, base
 
 
 # ---------------------------------------------------------------- 실행
@@ -357,20 +405,40 @@ def main():
     hold_panel = _holdout_panel(reg)
 
     tested_path = out / "tested.txt"
+    uni_path = out / "universe.txt"
+    res_path = out / "results.csv"
+    old_uni = uni_path.read_text(encoding="utf-8").strip() if uni_path.exists() else OLD_UNIVERSE
+    retest = []
+    if old_uni != UNIVERSE:
+        # 종목 묶음이 바뀐 첫날: 예전 시험 이력은 보관 파일로 옮기고, 예전에 성적이 남은 조합을 새 종목으로 모두 다시 시험한다.
+        # 다시 시험한 결과는 같은 조합·국면·목표의 예전 줄을 덮어쓴다 (2026-12-26 사장님: 중복되면 최신으로).
+        if tested_path.exists():
+            tested_path.rename(out / f"tested_until_{today}.txt")
+        if res_path.exists():
+            retest = [parse_key(k) for k in pd.read_csv(res_path)["combo"].dropna().unique()]
+        print(f"종목 묶음 변경: [{old_uni}] → [{UNIVERSE}], 예전 조합 {len(retest)}개 다시 시험")
     tested = set(tested_path.read_text().split()) if tested_path.exists() else set()
+    tested |= {combo_key(c) for c in retest}
     seed = int(hashlib.sha256(today.encode()).hexdigest()[:8], 16)
-    combos = sample_combos(seed, tested, COMBOS_PER_NIGHT)
+    combos = retest + sample_combos(seed, tested, COMBOS_PER_NIGHT)
+    n_retest = len(retest)
     rows = evaluate(combos, panel)
     for r in rows:
         r["date"] = today
+        r["universe"] = UNIVERSE
     tested_path.write_text("\n".join(sorted(tested)))
+    uni_path.write_text(UNIVERSE, encoding="utf-8")
 
-    res_path = out / "results.csv"
-    fields = ["date", "combo", "regime", "target", "train_n", "train_win", "test_n", "test_win", "avg_days", "avg_mdd", "tickers"]
+    fields = ["date", "combo", "regime", "target", "train_n", "train_win", "test_n", "test_win", "avg_days", "avg_mdd",
+              "tickers", "universe"]
     allres = pd.read_csv(res_path) if res_path.exists() else pd.DataFrame(columns=fields)
     if "target" not in allres.columns:  # 2026-12-20 이전 결과는 모두 +10% 목표
         allres["target"] = 10
+    if "universe" not in allres.columns:  # 2026-12-25까지 결과는 예전 4종목 기준
+        allres["universe"] = OLD_UNIVERSE
     allres = pd.concat([allres, pd.DataFrame(rows, columns=fields)], ignore_index=True)
+    # 같은 조합·국면·목표가 겹치면 최신 결과만 남긴다
+    allres = allres.drop_duplicates(["combo", "regime", "target"], keep="last")
     allres = allres[allres["regime"].isin(["up", "down"])].copy()
     allres["score"] = [wilson_low(a + b, c + d) for a, b, c, d in
                        zip(allres["train_win"], allres["test_win"], allres["train_n"], allres["test_n"])]
@@ -380,6 +448,8 @@ def main():
     # 파일이 끝없이 커지지 않게 성적 좋은 5000줄만 남긴다 (시험 이력은 tested.txt에 따로 남아 중복 시험은 없음)
     allres = allres.sort_values("score", ascending=False).groupby("target", group_keys=False).head(5000)
     allres[fields].to_csv(res_path, index=False)
+    allres_all = allres
+    allres = allres[allres["universe"] == UNIVERSE]  # 보고서는 지금 종목 묶음 기준 성적만
     enough = allres[(allres["train_n"] >= MIN_TRAIN_N) & (allres["test_n"] >= MIN_TEST_N)]
     today_rows = enough[enough["date"] == today]
 
@@ -388,7 +458,8 @@ def main():
          + ", ".join(f"{TICKERS[t]}({t})" for t in data), "",
          f"오늘 나스닥 국면: **{'상승장' if nq_now == 'up' else '하락장'}** "
          "(종합지수가 50일선 위 + 50일선 상승이면 상승장)", "",
-         f"오늘 시험한 조합: {len(combos)}개 (누적 {len(tested)}개, 지표 2~3개·비중 5% 단위·기준선 4가지)", "",
+         f"오늘 시험한 조합: {len(combos)}개" + (f" (그중 {n_retest}개는 예전 4종목 기준 조합을 새 종목으로 다시 시험)" if n_retest else "")
+         + f" (누적 {len(tested)}개, 지표 2~3개·비중 5% 단위·기준선 4가지)", "",
          "## 기준선: 아무 날이나 샀을 때 +10% 성공률", ""]
     for t, (bw, bn, s, e) in base.items():
         L.append(f"- {TICKERS[t]}: {pct(bw, bn)} · 데이터 {s} ~ {e}")
@@ -398,21 +469,23 @@ def main():
     if ok.empty:
         L.append("아직 없음. (아래 후보는 목표에 못 미친 가장 좋은 조합)")
     else:
-        L.append("4종목 학습·검증을 통과한 조합을 다른 대형주 10개에도 적용해 본다. "
-                 f"그곳에서도 기준선보다 {int(HOLDOUT_EDGE * 100)}%p 이상 높아야 🏆 최종 통과.")
+        L.append(f"관찰 종목 {len(TICKERS)}개 학습·검증을 통과한 조합을 다른 대형주 10개에도 적용해 본다. "
+                 f"그곳에서도 기준선보다 {int(HOLDOUT_EDGE * 100)}%p 이상 높아야 🏆 최종 통과. "
+                 "(다른 대형주 승률은 종목별 승률을 신호 수의 제곱근으로 가중 평균, 기준선도 같은 가중치)")
         L.append("")
     final = 0
     for _, r in ok.head(15).iterrows():
-        hw, hn, hb = _holdout_eval(hold_panel, r["combo"], int(r["target"]), r["regime"])
-        good = hn >= HOLDOUT_MIN_N and hw / hn >= hb + HOLDOUT_EDGE
+        hw, hn, hr, hb = _holdout_eval(hold_panel, r["combo"], int(r["target"]), r["regime"])
+        good = hn >= HOLDOUT_MIN_N and hr >= hb + HOLDOUT_EDGE
         final += good
-        htxt = f"다른 대형주 {pct(hw, hn)} (기준 {hb * 100:.0f}%)" if hn else "다른 대형주 신호 없음"
+        htxt = (f"다른 대형주 종목별 평균 {hr * 100:.0f}% (신호 {hn}회, 기준 {hb * 100:.0f}%)" if hn
+                else "다른 대형주 신호 없음")
         L.append(f"- {'🏆' if good else '✅'} [+{r['target']}% · {'상승장' if r['regime'] == 'up' else '하락장'}] "
                  f"{describe(r['combo'])}: 학습 {pct(r['train_win'], r['train_n'])}, "
                  f"검증 {pct(r['test_win'], r['test_n'])}, {htxt}")
     if not ok.empty:
         L.append("")
-        L.append(f"최종 통과(🏆): {final}개" + ("" if final else " — 4종목에서만 맞는 과최적화 가능성이 큼"))
+        L.append(f"최종 통과(🏆): {final}개" + ("" if final else f" — 관찰 종목 {len(TICKERS)}개에서만 맞는 과최적화 가능성이 큼"))
     for tg_pct, reg_name, label in [(t, g, l) for t in (10, 7, 5) for g, l in (("up", "상승장"), ("down", "하락장"))]:
         L += ["", f"## +{tg_pct}% 목표 · {label} 상위 조합 (누적, 통계적으로 보수적인 승률 하한 순)", "",
               "| 조합 | 학습 승률 | 검증 승률 | 평균 도달일 | 평균 최대하락 | 종목별 |", "|---|---|---|---|---|---|"]
