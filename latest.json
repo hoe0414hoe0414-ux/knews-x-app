@@ -1,0 +1,28 @@
+{
+ "version": 1,
+ "session": "2026-12-24",
+ "session_label": "12/24(목) 미국장 마감",
+ "checked_at": 1798251960,
+ "regime": "하락장",
+ "buy": [],
+ "hold": [],
+ "sell": [],
+ "indicators": [
+  {
+   "no": 1,
+   "name": "하락장용",
+   "active": true,
+   "text": "과거 승률 79% (56/71) · +5% 목표, 10거래일"
+  },
+  {
+   "no": 2,
+   "name": "상승장용",
+   "active": false,
+   "text": "연구 중"
+  }
+ ],
+ "waiting": [
+  "앤트로픽"
+ ],
+ "failed": []
+}
