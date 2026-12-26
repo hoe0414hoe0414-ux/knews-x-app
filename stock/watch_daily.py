@@ -190,10 +190,71 @@ def eval_pool(frames: dict, legs, th, regime, target):
     return w, n, wt, nt
 
 
+def eval_hold(frames: dict, legs, th, regime, target):
+    """다른 대형주 승률 (2026-12-26 사장님 지시): 신호를 전부 합치지 않고 종목별 승률을 구한 뒤
+    표본 수의 제곱근으로 가중 평균한다. 표본 많은 종목을 더 반영하되 한 종목이 결과를 좌우하지 않게 한다.
+    돌려주는 값: (가중 승률, 전체 신호 수, 종목별 'TICK w/n;...')"""
+    num = den = 0.0
+    tot, parts = 0, []
+    for t, (df, f) in frames.items():
+        rs = [r for _, r in outcomes(df, signal(f, legs, th, regime), target) if r is not None]
+        if not rs:
+            continue
+        wi, ni = sum(rs), len(rs)
+        num += math.sqrt(ni) * wi / ni
+        den += math.sqrt(ni)
+        tot += ni
+        parts.append(f"{t} {wi}/{ni}")
+    return (num / den if den else 0.0), tot, ";".join(parts)
+
+
+def hold_score(w, n, hp, hn):
+    """순위 점수: 관찰 종목 하한과 다른 대형주(가중 승률) 하한 중 더 나쁜 쪽."""
+    return min(wilson_low(w, n), wilson_low(hp * hn, hn) if hn >= MIN_N else 0.0)
+
+
+COLS = ["date", "key", "w", "n", "test_w", "test_n", "hold_p", "hold_n", "hold_by", "score"]
+REEVAL_OLD = 300  # 옛 합산 방식 행은 점수 상위 이만큼만 새 방식으로 다시 계산하고 나머지는 버린다
+
+
+def _load_table(path: Path, hold_frames: dict) -> pd.DataFrame:
+    if not path.exists():
+        return pd.DataFrame(columns=COLS)
+    V = pd.read_csv(path)
+    if "hold_p" in V.columns and not V["hold_p"].isna().any():
+        return V[COLS]
+    if "hold_p" not in V.columns:
+        V["hold_p"], V["hold_by"] = np.nan, ""
+    oldall = V[V["hold_p"].isna()].sort_values("score", ascending=False)
+    old = pd.concat([oldall.head(REEVAL_OLD), oldall[oldall["key"] == BASE_KEY]]).drop_duplicates("key")
+    new = V[V["hold_p"].notna()]
+    rows = []
+    for _, r in old.iterrows():
+        legs, th, regime, _t = parse_key(r["key"])
+        hp, hn, hb = eval_hold(hold_frames, legs, th, regime, 0.05) if hold_frames else (0.0, 0, "")
+        rows.append([r["date"], r["key"], r["w"], r["n"], r["test_w"], r["test_n"], round(hp, 4), hn, hb,
+                     round(hold_score(r["w"], r["n"], hp, hn), 4)])
+    return pd.concat([new[COLS], pd.DataFrame(rows, columns=COLS)], ignore_index=True)
+
+
+def _pct(a, b):
+    return f"{a / b * 100:.0f}% ({int(a)}/{int(b)})" if b else "-"
+
+
+def _hpct(r):
+    return f"{r.hold_p * 100:.0f}% (종목 가중, 신호 {int(r.hold_n)})" if r.hold_n else "-"
+
+
+def _by(r):
+    hb = "" if pd.isna(r.hold_by) else str(r.hold_by)
+    return " · ".join(p for p in hb.split(";") if p) or "-"
+
+
 def research_variants(out_dir: Path, frames: dict, hold_frames: dict, today: str) -> list[str]:
     path = out_dir / "variants.csv"
-    cols = ["date", "key", "w", "n", "test_w", "test_n", "hold_w", "hold_n", "score"]
-    V = pd.read_csv(path) if path.exists() else pd.DataFrame(columns=cols)
+    if not hold_frames:  # 다른 대형주 시세가 없으면 점수를 매길 수 없으니 표를 건드리지 않는다
+        return ["", "⚠️ 다른 대형주 시세를 못 받아 오늘 1번 변형 연구는 건너뜀"]
+    V = _load_table(path, hold_frames)
     seen = set(V["key"])
     rng = np.random.default_rng(int(hashlib.sha256(("v" + today).encode()).hexdigest()[:8], 16))
     # 출발점: 1번 + 지금까지 상위 변형들 (좋은 쪽으로 조금씩 옮겨 가는 탐색)
@@ -222,39 +283,42 @@ def research_variants(out_dir: Path, frames: dict, hold_frames: dict, today: str
         w, n, wt, nt = eval_pool(frames, legs, th, regime, 0.05)
         if n < MIN_N:
             continue
-        hw, hn, _, _ = eval_pool(hold_frames, legs, th, regime, 0.05) if hold_frames else (0, 0, 0, 0)
+        hp, hn, hb = eval_hold(hold_frames, legs, th, regime, 0.05) if hold_frames else (0.0, 0, "")
         # 점수: 관찰 종목과 다른 대형주 중 더 나쁜 쪽의 보수적 하한 (한쪽에서만 좋은 우연을 거른다)
-        sc = min(wilson_low(w, n), wilson_low(hw, hn) if hn >= MIN_N else 0.0)
-        rows.append([today, key_of(legs, th, regime, 0.05), w, n, wt, nt, hw, hn, round(sc, 4)])
-    V = pd.concat([V, pd.DataFrame(rows, columns=cols)], ignore_index=True)
+        sc = hold_score(w, n, hp, hn)
+        rows.append([today, key_of(legs, th, regime, 0.05), w, n, wt, nt, round(hp, 4), hn, hb, round(sc, 4)])
+    V = pd.concat([V, pd.DataFrame(rows, columns=COLS)], ignore_index=True)
     V = V.sort_values("score", ascending=False).drop_duplicates("key").head(3000)
     V.to_csv(path, index=False)
 
-    def pct(a, b):
-        return f"{a / b * 100:.0f}% ({int(a)}/{int(b)})" if b else "-"
+    pct = _pct
+    nh = len(hold_frames)
 
     base = V[V["key"] == BASE_KEY]
     L = ["", f"## 2. 1번 변형 연구 (오늘 {len(rows)}개 시험 · 누적 {len(V)}개 · +5% 목표, 10거래일)", "",
-         "점수 = 관찰 종목 10개와 다른 대형주 10개 중 더 나쁜 쪽의 보수적 승률 하한. 두 곳 모두에서 좋아야 위로 올라온다.", ""]
+         f"점수 = 관찰 종목과 다른 대형주 {nh}개 중 더 나쁜 쪽의 보수적 승률 하한. 두 곳 모두에서 좋아야 위로 올라온다. "
+         "다른 대형주 승률은 신호를 합치지 않고 종목별 승률을 표본 수의 제곱근으로 가중 평균한 값.", ""]
     if len(base):
         b = base.iloc[0]
-        L.append(f"- 기준(1번): 관찰 종목 {pct(b.w, b.n)} · 검증 구간 {pct(b.test_w, b.test_n)} · 다른 대형주 {pct(b.hold_w, b.hold_n)}")
+        L.append(f"- 기준(1번): 관찰 종목 {pct(b.w, b.n)} · 검증 구간 {pct(b.test_w, b.test_n)} · 다른 대형주 {_hpct(b)}")
+        L.append(f"  - 종목별: {_by(b)}")
     L += ["", "| 순위 | 변형 | 관찰 종목 | 검증 구간(2024-07~) | 다른 대형주 |", "|---|---|---|---|---|"]
     for i, (_, r) in enumerate(V.head(8).iterrows(), 1):
         L.append(f"| {i} | {'⭐ ' if r['key'] == BASE_KEY else ''}{describe(r['key'])} | {pct(r.w, r.n)} | "
-                 f"{pct(r.test_w, r.test_n)} | {pct(r.hold_w, r.hold_n)} |")
+                 f"{pct(r.test_w, r.test_n)} | {_hpct(r)} |")
 
     # 3. 국면별 추천
     L += ["", "## 3. 나스닥 국면별 추천 지표 (변형 연구 누적 결과에서 자동 선정)", "",
           "기준: 관찰 종목 승률 75% 이상 + 다른 대형주에서도 70% 이상 + 각각 독립 신호 20번 이상, 그중 점수 1위", ""]
     for reg, label in (("up", "상승장"), ("down", "하락장")):
         cand = V[V["key"].str.contains(f"\\|{reg}\\|") | V["key"].str.contains("\\|any\\|")].copy()
-        cand = cand[(cand.w / cand.n >= 0.75) & (cand.hold_n >= MIN_N) & (cand.hold_w / cand.hold_n.clip(lower=1) >= 0.70)]
+        cand = cand[(cand.w / cand.n >= 0.75) & (cand.hold_n >= MIN_N) & (cand.hold_p >= 0.70)]
         if cand.empty:
             L.append(f"- **나스닥 {label}**: 기준을 넘는 지표 아직 없음" + (" → 1번 사용" if reg == "down" else " → 매수 쉬기 권장"))
         else:
             r = cand.iloc[0]
-            L.append(f"- **나스닥 {label}**: {describe(r['key'])} — 관찰 종목 {pct(r.w, r.n)}, 다른 대형주 {pct(r.hold_w, r.hold_n)}")
+            L.append(f"- **나스닥 {label}**: {describe(r['key'])} — 관찰 종목 {pct(r.w, r.n)}, 다른 대형주 {_hpct(r)}")
+            L.append(f"  - 종목별: {_by(r)}")
     return L
 
 
@@ -315,8 +379,9 @@ def _random_combo(rng):
 
 def research_second(out_dir: Path, frames: dict, hold_frames: dict, today: str) -> list[str]:
     path = out_dir / "indicator2.csv"
-    cols = ["date", "key", "w", "n", "test_w", "test_n", "hold_w", "hold_n", "score"]
-    V = pd.read_csv(path) if path.exists() else pd.DataFrame(columns=cols)
+    if not hold_frames:  # 다른 대형주 시세가 없으면 점수를 매길 수 없으니 표를 건드리지 않는다
+        return ["", "⚠️ 다른 대형주 시세를 못 받아 오늘 2번 연구는 건너뜀"]
+    V = _load_table(path, hold_frames)
     seen = set(V["key"])
     rng = np.random.default_rng(int(hashlib.sha256(("i2" + today).encode()).hexdigest()[:8], 16))
     tops = [parse_key(k)[:3] for k in V.sort_values("score", ascending=False)["key"].head(20)] if len(V) else []
@@ -339,25 +404,27 @@ def research_second(out_dir: Path, frames: dict, hold_frames: dict, today: str) 
         w, n, wt, nt = eval_pool(frames, legs, th, regime, 0.05)
         if n < MIN_N:
             continue
-        hw, hn, _, _ = eval_pool(hold_frames, legs, th, regime, 0.05) if hold_frames else (0, 0, 0, 0)
-        sc = min(wilson_low(w, n), wilson_low(hw, hn) if hn >= MIN_N else 0.0)
-        rows.append([today, key_of(legs, th, regime, 0.05), w, n, wt, nt, hw, hn, round(sc, 4)])
-    V = pd.concat([V, pd.DataFrame(rows, columns=cols)], ignore_index=True)
+        hp, hn, hb = eval_hold(hold_frames, legs, th, regime, 0.05) if hold_frames else (0.0, 0, "")
+        # 점수: 관찰 종목과 다른 대형주 중 더 나쁜 쪽의 보수적 하한 (한쪽에서만 좋은 우연을 거른다)
+        sc = hold_score(w, n, hp, hn)
+        rows.append([today, key_of(legs, th, regime, 0.05), w, n, wt, nt, round(hp, 4), hn, hb, round(sc, 4)])
+    V = pd.concat([V, pd.DataFrame(rows, columns=COLS)], ignore_index=True)
     V = V.sort_values("score", ascending=False).drop_duplicates("key").head(3000)
     V.to_csv(path, index=False)
 
-    def pct(a, b):
-        return f"{a / b * 100:.0f}% ({int(a)}/{int(b)})" if b else "-"
+    pct = _pct
+    nh = len(hold_frames)
 
-    ok = V[(V.w / V.n.clip(lower=1) >= 0.80) & (V.hold_n >= MIN_N) & (V.hold_w / V.hold_n.clip(lower=1) >= 0.75)]
+    ok = V[(V.w / V.n.clip(lower=1) >= 0.80) & (V.hold_n >= MIN_N) & (V.hold_p >= 0.75)]
     L = ["", f"## 5. 보조지표 2번 연구 — 나스닥 상승장용 새 지표 (오늘 {len(rows)}개 · 누적 {len(V)}개 · +5%, 10거래일)", "",
          "1번(하락장 전용)과 별개로 처음부터 새로 조합. 2번 확정 기준: 관찰 종목 80% 이상 + 다른 대형주 75% 이상 + 각각 독립 신호 20번 이상.", ""]
     if ok.empty:
         L.append("**2번 확정: 아직 없음** (아래는 후보)")
     else:
         r = ok.iloc[0]
-        L.append(f"**🏅 2번 확정 후보: {describe(r['key'])}** — 관찰 종목 {pct(r.w, r.n)}, 다른 대형주 {pct(r.hold_w, r.hold_n)}")
+        L.append(f"**🏅 2번 확정 후보: {describe(r['key'])}** — 관찰 종목 {pct(r.w, r.n)}, 다른 대형주 {_hpct(r)}")
+        L.append(f"  - 종목별: {_by(r)}")
     L += ["", "| 순위 | 조합 | 관찰 종목 | 검증 구간(2024-07~) | 다른 대형주 |", "|---|---|---|---|---|"]
     for i, (_, r) in enumerate(V.head(8).iterrows(), 1):
-        L.append(f"| {i} | {describe(r['key'])} | {pct(r.w, r.n)} | {pct(r.test_w, r.test_n)} | {pct(r.hold_w, r.hold_n)} |")
+        L.append(f"| {i} | {describe(r['key'])} | {pct(r.w, r.n)} | {pct(r.test_w, r.test_n)} | {_hpct(r)} |")
     return L
