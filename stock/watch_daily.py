@@ -311,7 +311,9 @@ def research_variants(out_dir: Path, frames: dict, hold_frames: dict, today: str
     L += ["", "## 3. 나스닥 국면별 추천 지표 (변형 연구 누적 결과에서 자동 선정)", "",
           "기준: 관찰 종목 승률 75% 이상 + 다른 대형주에서도 70% 이상 + 각각 독립 신호 20번 이상, 그중 점수 1위", ""]
     for reg, label in (("up", "상승장"), ("down", "하락장")):
-        cand = V[V["key"].str.contains(f"\\|{reg}\\|") | V["key"].str.contains("\\|any\\|")].copy()
+        # 국면 무관(any) 조합은 신호가 대부분 하락장에서 나와 상승장 추천으로 쓰면 오해를 부른다 (12-28 확인:
+        # 상승장 추천이던 any 조합의 신호 33개 중 상승장 신호는 3개). 그래서 그 국면 전용 조합만 고른다.
+        cand = V[V["key"].str.contains(f"\\|{reg}\\|")].copy()
         cand = cand[(cand.w / cand.n >= 0.75) & (cand.hold_n >= MIN_N) & (cand.hold_p >= 0.70)]
         if cand.empty:
             L.append(f"- **나스닥 {label}**: 기준을 넘는 지표 아직 없음" + (" → 1번 사용" if reg == "down" else " → 매수 쉬기 권장"))
