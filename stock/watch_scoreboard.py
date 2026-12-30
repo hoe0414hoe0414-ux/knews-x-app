@@ -53,6 +53,9 @@ LIBRARY = {
     "1번": ("나스닥 하락장 + 변동성30%·DMI낮음55%·MFI높음15% 점수 0.85 돌파 (12-24 첫 최종 통과)",
            lambda f: _cross(_score(f, [("ATRP14", "trd", .30), ("DIDIFF", "rev", .55), ("MFI14", "trd", .15)]), .85)
            & (f["regime"] == "down"), 0.05, 10),
+    "3번": ("나스닥 하락장 + 20일선 아래35%·MACD높음10%·OBV약세55% 점수 0.90 돌파 (12-30 새벽 연구 검증 90%)",
+           lambda f: _cross(_score(f, [("MA20DEV", "rev", .35), ("MACDH", "trd", .10), ("OBV20", "rev", .55)]), .90)
+           & (f["regime"] == "down"), 0.05, 10),
     "K1 돌파형": ("MACD 상위20% + ADX 상위10% + ROC10 상위20%, 변동성 4%↑",
                lambda f: (f.MACDH >= .8) & (f.ADX14 >= .9) & (f.ROC10 >= .8) & (f.ATR_ABS >= .04), 0.10, 15),
     "K2 급락반등형": ("20일선 이격 하위20% + ADX 상위20% + ROC10 하위10%, 변동성 4%↑",
@@ -240,7 +243,9 @@ def main():
     L += ["", "## 오늘 신호", ""] + ([f"- 🔔 {h}" for h in today_hits] or ["- 없음"])
 
     # ---- 매일 새벽 할 일 4가지 (2026-12-25 사장님 지시)
-    L += [""] + D.update_log(out, frames, names, today)
+    L += [""] + D.update_log(out, frames, names, today, other_key=D.KEY3)
+    L += [""] + D.update_log(out, frames, names, today, key=D.KEY3, label="3번", fname="signals_log3.csv",
+                             since="2026-12-30", other_key=D.BASE_KEY)
     hold_frames = {}
     try:
         hold_t = [t for t in S.HOLDOUT if t not in frames]

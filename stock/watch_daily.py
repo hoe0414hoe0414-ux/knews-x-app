@@ -24,6 +24,9 @@ import swing_research as S
 BASE_LEGS = (("ATRP14", "trd", 0.30), ("DIDIFF", "rev", 0.55), ("MFI14", "trd", 0.15))
 BASE_TH = 0.85
 BASE_KEY = "ATRP14:trd:30+DIDIFF:rev:55+MFI14:trd:15@0.85|down|5"
+# 3번 (2026-12-30 사장님 지시로 위젯에 추가): 새벽 연구 +5% 1위, 관찰 종목 검증 90%. 다른 대형주에선 단독 61~67%.
+KEY3 = "MA20DEV:rev:35+MACDH:trd:10+OBV20:rev:55@0.90|down|5"
+BOTH_DAYS = 3  # 1번·3번이 이 거래일 안에 함께 나면 '겹침' (과거 겹침: 관찰 11/11, 다른 대형주 9/11)
 VARIANTS_PER_NIGHT = 400
 MIN_N = 20          # 변형 채택에 필요한 최소 독립 신호 (관찰 종목 합계)
 GAP = 10
@@ -87,11 +90,14 @@ def describe(key: str) -> str:
 
 # ---------------------------------------------------------------- 1. 실전 신호 누적 기록
 
-def update_log(out_dir: Path, frames: dict, names: dict, today: str) -> list[str]:
-    path = out_dir / "signals_log.csv"
+def update_log(out_dir: Path, frames: dict, names: dict, today: str,
+               key: str = BASE_KEY, label: str = "1번", fname: str = "signals_log.csv",
+               since: str = "2026-12-25", other_key: str | None = None) -> list[str]:
+    path = out_dir / fname
     cols = ["signal_date", "ticker", "name", "entry_date", "entry_price", "target_price", "deadline", "status", "result_date"]
-    log = pd.read_csv(path, dtype=str) if path.exists() else pd.DataFrame(columns=cols)
-    legs, th, regime, target = parse_key(BASE_KEY)
+    log = pd.read_csv(path, dtype=str, keep_default_na=False) if path.exists() else pd.DataFrame(columns=cols)
+    new = []
+    legs, th, regime, target = parse_key(key)
     for t, (df, f) in frames.items():
         sig = signal(f, legs, th, regime)
         # 최근 15거래일 안의 신호만 새로 기록한다 (처음 켤 때도 과거 전체가 아니라 실전 기록만 쌓이게)
@@ -100,10 +106,12 @@ def update_log(out_dir: Path, frames: dict, names: dict, today: str) -> list[str
             ds = f"{d:%Y-%m-%d}"
             if ((log["ticker"] == t) & (log["signal_date"] == ds)).any():
                 continue
-            prev = log[log["ticker"] == t]
-            if len(prev) and (d - pd.Timestamp(prev["signal_date"].max())).days <= 14:
+            prev = [r[0] for r in new if r[1] == t] + list(log.loc[log["ticker"] == t, "signal_date"])
+            if prev and (d - pd.Timestamp(max(prev))).days <= 14:
                 continue  # 직전 신호와 10거래일 안이면 같은 신호로 본다
-            log.loc[len(log)] = [ds, t, names[t], "", "", "", "", "매수 대기", ""]
+            new.append([ds, t, names[t], "", "", "", "", "매수 대기", ""])
+    # 문자열 전용 열은 pandas 버전에 따라 칸 수정이 막혀서 일반(object) 열로 새로 만든다
+    log = pd.DataFrame(np.array(log.values.tolist() + new, dtype=object).reshape(-1, len(cols)), columns=cols)
     # 결과 채우기
     for i, r in log.iterrows():
         if r["status"] in ("성공", "실패") or r["ticker"] not in frames:
@@ -130,14 +138,23 @@ def update_log(out_dir: Path, frames: dict, names: dict, today: str) -> list[str
 
     done = log[log["status"].isin(["성공", "실패"])]
     wins = int((done["status"] == "성공").sum())
-    L = ["## 1. 1번 지표 실전 누적 기록 (2026-12-25부터, 다음 날 시가 매수 · +5% 익절 · 10거래일)", "",
+    both = set()
+    if other_key:  # 다른 지표 신호가 BOTH_DAYS 거래일 안에 함께 났는지 (그날 알 수 있는 방식: 그날 포함 앞뒤)
+        ol, ot, orr, _ = parse_key(other_key)
+        for t, (df, f) in frames.items():
+            os_ = signal(f, ol, ot, orr)
+            near = os_.astype(int).rolling(2 * BOTH_DAYS + 1, center=True, min_periods=1).max().astype(bool)
+            for d in near[near].index:
+                both.add((t, f"{d:%Y-%m-%d}"))
+    L = [f"## {'1' if label == '1번' else '1-2'}. {label} 지표 실전 누적 기록 ({since}부터, 다음 날 시가 매수 · +5% 익절 · 10거래일)", "",
          f"누적 실전 승률: **{wins / len(done) * 100:.0f}% ({wins}/{len(done)})**" if len(done)
          else "누적 실전 승률: 아직 결과가 난 신호 없음", ""]
     if len(log):
         L += ["| 신호일 | 종목 | 매수일 | 매수가 | 목표가 | 기한 | 상태 |", "|---|---|---|---|---|---|---|"]
         for _, r in log.tail(15).iloc[::-1].iterrows():
             st = r["status"] + (f" ({r['result_date']})" if isinstance(r["result_date"], str) and r["result_date"] else "")
-            L.append(f"| {r['signal_date']} | {r['name']} | {r['entry_date'] or '-'} | {r['entry_price'] or '-'} | "
+            mark = " ⭐1번·3번 겹침" if (r["ticker"], r["signal_date"]) in both else ""
+            L.append(f"| {r['signal_date']} | {r['name']}{mark} | {r['entry_date'] or '-'} | {r['entry_price'] or '-'} | "
                      f"{r['target_price'] or '-'} | {r['deadline'] or '-'} | {st} |")
     return L
 
