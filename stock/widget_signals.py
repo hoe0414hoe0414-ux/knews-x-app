@@ -156,7 +156,7 @@ def item(ticker: str, name: str, ind: dict, st: dict, rate: str, both: str = "")
         if st["state"] == "hold":
             left = "다음 장이 마지막 날" if st["left"] == 1 else f"{st['left']}거래일 남음"
             sub = (f"{tag} · {bought} · {left}"
-                   + f"\n수익실현가 ${st['goal']:,.2f} · 손절가 ${st['stop']:,.2f}"
+                   + f"\n수익실현가 ${st['goal']:,.2f}\n손절가 ${st['stop']:,.2f}"
                    + f" ({(st['stop'] / st['entry'] - 1) * 100:.0f}%, {st['stop_why']})"
                    + ("\n⚠ 손절가에 닿았어요" if st["stopped"] else ""))
         elif st["why"] == "목표":
