@@ -18,6 +18,7 @@ import sys
 import time
 import urllib.request
 from datetime import datetime
+from itertools import combinations
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -25,12 +26,14 @@ import pandas as pd
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import stop_price as P  # noqa: E402
 import swing_research as S  # noqa: E402
 import watch_daily as D  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent
 NY = ZoneInfo("America/New_York")
 MIN_DAYS = 65  # watch_scoreboard.py 와 같은 기준 (지표 백분위 60일 + 여유)
+OVERLAP_TARGET = 0.05  # 겹침 승률을 재는 목표 (10거래일 안 +5%)
 WEEKDAY = "월화수목금토일"
 
 
@@ -114,24 +117,33 @@ def classify(df: pd.DataFrame, sig: pd.Series, target: float, hold: int) -> dict
     end = len(df) - 1
     for p in reversed(starts(sig)):
         if p == end:
-            return {"state": "buy", "close": c[end]}
+            return {"state": "buy", "p": p, "close": c[end]}
         if p + hold < end:
             return None
         entry = o[p + 1]
         goal = entry * (1 + target)
         hit = next((i for i in range(p + 1, end + 1) if h[i] >= goal), None)
-        base = {"entry": entry, "goal": goal, "close": c[end], "entry_day": df.index[p + 1], "day": end - p}
+        base = {"p": p, "entry": entry, "goal": goal, "close": c[end], "entry_day": df.index[p + 1], "day": end - p}
         if hit is None:
             left = p + hold - end
-            again = bool(sig.iloc[end])
-            return base | ({"state": "hold", "left": left, "again": again} if left > 0 else {"state": "sell", "why": "기한"})
+            if left > 0:
+                stop, why = P.stop_price(df, p, entry)
+                base |= {"stop": stop, "stop_why": why, "stopped": bool(df["Low"].to_numpy()[p + 1:].min() <= stop)}
+            return base | ({"state": "hold", "left": left} if left > 0 else {"state": "sell", "why": "기한"})
         if hit == end:
             return base | {"state": "sell", "why": "목표"}
         # 목표에 이미 닿아 끝난 신호 → 더 앞선 신호가 아직 살아 있는지 본다
     return None
 
 
-def item(ticker: str, name: str, ind: dict, st: dict, rate: str) -> dict:
+def overlap_days(a: pd.Series, b: pd.Series) -> pd.Series:
+    """두 지표 신호가 D.BOTH_DAYS 거래일 안에 함께 난 것을 그날 알 수 있는 날 (나중 신호가 난 날)."""
+    def recent(s):
+        return s.astype(int).rolling(D.BOTH_DAYS + 1, min_periods=1).max().astype(bool)
+    return (a & recent(b)) | (b & recent(a))
+
+
+def item(ticker: str, name: str, ind: dict, st: dict, rate: str, both: str = "") -> dict:
     """휴대폰에 보일 문구까지 여기서 만든다 (문구를 바꿔도 앱을 다시 설치하지 않게)."""
     tag = f"{ind['num']}번"
     if st["state"] == "buy":
@@ -143,12 +155,17 @@ def item(ticker: str, name: str, ind: dict, st: dict, rate: str) -> dict:
         bought = f"{st['entry_day']:%-m/%-d} ${st['entry']:,.2f} 매수"
         if st["state"] == "hold":
             left = "다음 장이 마지막 날" if st["left"] == 1 else f"{st['left']}거래일 남음"
-            sub = f"{tag} · {bought} · 목표 ${st['goal']:,.2f} · {left}" + (" · 오늘 신호 또 뜸" if st["again"] else "")
+            sub = (f"{tag} · {bought} · {left}"
+                   + f"\n수익실현가 ${st['goal']:,.2f} · 손절가 ${st['stop']:,.2f}"
+                   + f" ({(st['stop'] / st['entry'] - 1) * 100:.0f}%, {st['stop_why']})"
+                   + ("\n⚠ 손절가에 닿았어요" if st["stopped"] else ""))
         elif st["why"] == "목표":
             right = f"+{ind['target'] * 100:.0f}%"
             sub = f"{tag} · 목표가 ${st['goal']:,.2f} 도달 · {bought}"
         else:
             sub = f"{tag} · {ind['hold']}거래일 끝 · 다음 장 시작가에 매도 · {bought}"
+    if both:
+        name, sub = f"⭐ {name}", f"{sub}\n⭐ {both}"
     return {"ticker": ticker, "name": name, "no": ind["num"], "right": right, "sub": sub,
             "rate": f"{tag} 이 종목 과거 승률 {rate}"}
 
@@ -197,23 +214,42 @@ def analyze(data: dict, nq: pd.Series, watch: list, inds: list, now: float) -> d
             continue
         frames[t] = (name, df.loc[f.index], f)
 
+    sigs = {}  # {지표 번호: {종목: 신호}}
     for ind in inds:
-        info = {"no": ind["num"], "name": ind["name"], "active": bool(ind.get("key"))}
+        if ind.get("key"):
+            legs, th, regime, _ = D.parse_key(ind["key"])
+            sigs[ind["num"]] = {t: D.signal(f, legs, th, regime) for t, (_, _, f) in frames.items()}
+    pairs = {}  # {(번호, 번호): 과거 겹침 승률 문구}
+    for a, b in combinations(sorted(sigs), 2):
+        res = [r for t, (_, df, _) in frames.items()
+               for _, r in D.outcomes(df, overlap_days(sigs[a][t], sigs[b][t]), OVERLAP_TARGET) if r is not None]
+        pairs[a, b] = rate_text(sum(res), len(res))
+
+    for ind in inds:
+        num = ind["num"]
+        info = {"no": num, "name": ind["name"], "active": num in sigs}
         if not info["active"]:
             info["text"] = "연구 중"
             out["indicators"].append(info)
             continue
-        legs, th, regime, target = D.parse_key(ind["key"])
+        target = D.parse_key(ind["key"])[3]
         ind = ind | {"target": target}
         wins = total = 0
-        for t, (name, df, f) in frames.items():
-            sig = D.signal(f, legs, th, regime)
+        for t, (name, df, _) in frames.items():
+            sig = sigs[num][t]
             res = [r for _, r in D.outcomes(df, sig, target, ind["hold"]) if r is not None]
             wins, total = wins + sum(res), total + len(res)
             st = classify(df, sig, target, ind["hold"])
-            if st:
-                add(out[st["state"]], item(t, name, ind, st, rate_text(sum(res), len(res))))
+            if not st:
+                continue
+            near = slice(max(st["p"] - D.BOTH_DAYS, 0), st["p"] + D.BOTH_DAYS + 1)
+            both = [f"{a}번+{b}번 겹침 · 겹쳤을 때 과거 승률 {txt}" for (a, b), txt in pairs.items()
+                    if num in (a, b) and sigs[b if num == a else a][t].iloc[near].any()]
+            add(out[st["state"]], item(t, name, ind, st, rate_text(sum(res), len(res)), "\n⭐ ".join(both)))
         info["text"] = f"과거 승률 {rate_text(wins, total)} · +{target * 100:.0f}% 목표, {ind['hold']}거래일"
+        for (a, b), txt in pairs.items():
+            if num == b:
+                info["text"] += f"\n⭐ {a}번과 겹치면 {txt}"
         out["indicators"].append(info)
     return out
 
