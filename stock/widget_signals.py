@@ -150,7 +150,19 @@ def item(ticker: str, name: str, ind: dict, st: dict, rate: str) -> dict:
         else:
             sub = f"{tag} · {ind['hold']}거래일 끝 · 다음 장 시작가에 매도 · {bought}"
     return {"ticker": ticker, "name": name, "no": ind["num"], "right": right, "sub": sub,
-            "rate": f"이 종목 과거 승률 {rate}"}
+            "rate": f"{tag} 이 종목 과거 승률 {rate}"}
+
+
+def add(rows: list, new: dict):
+    """같은 종목이 여러 지표에서 똑같은 매매로 나오면 한 줄로 합친다 (종목 수가 부풀지 않게)."""
+    tag, rest = new["sub"].split(" · ", 1)
+    for r in rows:
+        tags, body = r["sub"].split(" · ", 1)
+        if r["ticker"] == new["ticker"] and body == rest:
+            r["sub"] = f"{tags}+{tag} · {body}"
+            r["rate"] += f", {new['rate']}"
+            return
+    rows.append(new)
 
 
 def rate_text(w: int, n: int) -> str:
@@ -200,7 +212,7 @@ def analyze(data: dict, nq: pd.Series, watch: list, inds: list, now: float) -> d
             wins, total = wins + sum(res), total + len(res)
             st = classify(df, sig, target, ind["hold"])
             if st:
-                out[st["state"]].append(item(t, name, ind, st, rate_text(sum(res), len(res))))
+                add(out[st["state"]], item(t, name, ind, st, rate_text(sum(res), len(res))))
         info["text"] = f"과거 승률 {rate_text(wins, total)} · +{target * 100:.0f}% 목표, {ind['hold']}거래일"
         out["indicators"].append(info)
     return out
