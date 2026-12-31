@@ -56,6 +56,10 @@ LIBRARY = {
     "하락장 2번": ("나스닥 하락장 + 20일선 아래35%·MACD높음10%·OBV약세55% 점수 0.90 돌파 (12-30 새벽 연구 검증 90%)",
            lambda f: _cross(_score(f, [("MA20DEV", "rev", .35), ("MACDH", "trd", .10), ("OBV20", "rev", .55)]), .90)
            & (f["regime"] == "down"), 0.05, 10),
+    "하락장 3번": ("나스닥 하락장 + 200일선 −25% 아래·10일 −8% 급락·ADX 상위40% (2027-01-01 새벽 연구)",
+               lambda f: D.signal(f, *D.parse_key(D.KEY_DOWN3)[:3]), 0.05, 10),
+    "상승장 a": ("나스닥 상승장 + 20일 +13% 이상 오른 뒤 20일 고점 −10%·5일 −4% 눌림 (2027-01-01 새벽 연구)",
+              lambda f: D.signal(f, *D.parse_key(D.KEY_UP_A)[:3]), 0.05, 10),
     "K1 돌파형": ("MACD 상위20% + ADX 상위10% + ROC10 상위20%, 변동성 4%↑",
                lambda f: (f.MACDH >= .8) & (f.ADX14 >= .9) & (f.ROC10 >= .8) & (f.ATR_ABS >= .04), 0.10, 15),
     "K2 급락반등형": ("20일선 이격 하위20% + ADX 상위20% + ROC10 하위10%, 변동성 4%↑",
@@ -185,7 +189,9 @@ def main():
           "| 국면 | 이름 | 조건 | 상태 |", "|---|---|---|---|",
           f"| 하락장 | 1번 | {D.describe(D.BASE_KEY)} | 사용 중 |",
           f"| 하락장 | 2번 | {D.describe(D.KEY3)} | 사용 중 (옛 이름 3번) |",
-          "| 상승장 | a | 아직 없음 (아래 5번 연구 중, 옛 이름 보조지표 2번) | 연구 중 |", ""]
+          f"| 하락장 | 3번 | {D.describe(D.KEY_DOWN3)} | 사용 중 (2027-01-01 확정) |",
+          f"| 상승장 | a | {D.describe(D.KEY_UP_A)} | 사용 중 (2027-01-01 확정) |",
+          "| 상승장 | b | 아직 없음 (아래 5번 연구 중) | 연구 중 |", ""]
     lib_names = list(LIBRARY)
     L += ["## 한눈에 보기 (전체 기간 승률 · 신호 수, 🔔 = 오늘 신호)", "",
           "'가장 잘 맞는 지표' = 신호 5번 이상인 것 중 보수적 승률 하한이 가장 높은 것", "",
@@ -252,6 +258,10 @@ def main():
     L += [""] + D.update_log(out, frames, names, today, other_key=D.KEY3)
     L += [""] + D.update_log(out, frames, names, today, key=D.KEY3, label="하락장 2번", fname="signals_log3.csv",
                              since="2026-12-30", other_key=D.BASE_KEY)
+    L += [""] + D.update_log(out, frames, names, today, key=D.KEY_DOWN3, label="하락장 3번", fname="signals_log_d3.csv",
+                             since="2027-01-01")
+    L += [""] + D.update_log(out, frames, names, today, key=D.KEY_UP_A, label="상승장 a", fname="signals_log_a.csv",
+                             since="2027-01-01")
     hold_frames = {}
     try:
         hold_t = [t for t in S.HOLDOUT if t not in frames]

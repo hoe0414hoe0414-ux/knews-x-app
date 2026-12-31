@@ -158,7 +158,14 @@ def indicators(df: pd.DataFrame) -> pd.DataFrame:
     out["ROC10"] = c.pct_change(10)
     out["ATRP14"] = atr / c
     # 종목·시기마다 값의 크기가 달라서, 최근 252일 안에서의 백분위(0~1)로 통일한다 (상장 초기는 최소 60일)
-    return out.rolling(252, min_periods=60).rank(pct=True)
+    pr = out.rolling(252, min_periods=60).rank(pct=True)
+    # 원래 값 그대로 쓰는 규칙형 지표용 (2027-01-01 상승장 a·하락장 3번). 백분위로 바꾸지 않고, INDICATORS 에도 넣지 않는다.
+    pr["DD20"] = c / h.rolling(20).max() - 1          # 20일 고점 대비 하락폭
+    pr["RET5"] = c.pct_change(5)
+    pr["RET10"] = c.pct_change(10)
+    pr["RET20"] = c.pct_change(20)
+    pr["MA200D"] = c / c.rolling(200).mean() - 1      # 200일선 대비 이격
+    return pr
 
 
 def outcomes(df: pd.DataFrame, target: float = TARGET) -> pd.DataFrame:

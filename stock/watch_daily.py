@@ -26,6 +26,9 @@ BASE_TH = 0.85
 BASE_KEY = "ATRP14:trd:30+DIDIFF:rev:55+MFI14:trd:15@0.85|down|5"
 # 하락장 2번 (옛 이름 3번, 2026-12-30 위젯에 추가. 12-31 사장님: 하락장은 1·2·3, 상승장은 a·b·c): 새벽 연구 +5% 1위, 관찰 종목 검증 90%. 다른 대형주에선 단독 61~67%.
 KEY3 = "MA20DEV:rev:35+MACDH:trd:10+OBV20:rev:55@0.90|down|5"
+# 2027-01-01 새벽 집중 연구로 확정 (규칙형, 새 종목 20개로도 검증). 결과9_새벽집중연구.md
+KEY_UP_A = "RULE:DD20<=-0.10,RET20>=0.13,RET5<=-0.04@0|up|5"
+KEY_DOWN3 = "RULE:MA200D<=-0.25,RET10<=-0.08,ADX14>=0.60@0|down|5"
 BOTH_DAYS = 3  # 하락장 1번·2번이 이 거래일 안에 함께 나면 '겹침' (과거 겹침: 관찰 11/11, 다른 대형주 9/11)
 VARIANTS_PER_NIGHT = 400
 MIN_N = 20          # 변형 채택에 필요한 최소 독립 신호 (관찰 종목 합계)
@@ -41,13 +44,28 @@ def wilson_low(w: int, n: int, z: float = 1.64) -> float:
 
 # ---------------------------------------------------------------- 공통: 신호·결과
 
+RAW = {"DD20": "20일 고점 대비", "RET5": "5일 수익률", "RET10": "10일 수익률", "RET20": "20일 수익률",
+       "MA200D": "200일선 대비"}
+
+
+def _rule_mask(f: pd.DataFrame, conds) -> pd.Series:
+    m = pd.Series(True, index=f.index)
+    for c, op, v in conds:
+        m &= (f[c] <= v) if op == "<=" else (f[c] >= v)
+    return m.fillna(False)
+
+
 def score(f: pd.DataFrame, legs) -> pd.Series:
     return sum(w * (f[n] if m == "trd" else 1 - f[n]) for n, m, w in legs)
 
 
 def signal(f: pd.DataFrame, legs, th: float, regime: str) -> pd.Series:
-    s = score(f, legs)
-    sig = (s >= th) & (s.shift() < th)
+    if legs and legs[0][0] == "RULE":  # 규칙형: 조건이 모두 맞기 시작한 날
+        m = _rule_mask(f, legs[0][1])
+        sig = m & ~m.shift(fill_value=False)
+    else:
+        s = score(f, legs)
+        sig = (s >= th) & (s.shift() < th)
     if regime in ("up", "down"):
         sig &= f["regime"] == regime
     return sig.fillna(False)
@@ -77,6 +95,14 @@ def key_of(legs, th, regime, target) -> str:
 def parse_key(key: str):
     body, regime, target = key.split("|")
     legs_txt, th = body.split("@")
+    if legs_txt.startswith("RULE:"):
+        # 규칙형 key: RULE:DD20<=-0.10,RET20>=0.13,ADX14>=0.60@0|up|5 (백분위 지표는 0~1, 원래 값 지표는 비율)
+        conds = []
+        for c in legs_txt[5:].split(","):
+            op = "<=" if "<=" in c else ">="
+            n, v = c.split(op)
+            conds.append((n, op, float(v)))
+        return (("RULE", tuple(conds)),), float(th), regime, int(target) / 100
     legs = tuple((n, m, int(w) / 100) for n, m, w in (x.split(":") for x in legs_txt.split("+")))
     return legs, float(th), regime, int(target) / 100
 
@@ -84,6 +110,14 @@ def parse_key(key: str):
 def describe(key: str) -> str:
     legs, th, regime, target = parse_key(key)
     reg = {"up": "상승장", "down": "하락장", "any": "국면 무관"}[regime]
+    if legs and legs[0][0] == "RULE":
+        txt = []
+        for c, op, v in legs[0][1]:
+            if c in RAW:
+                txt.append(f"{RAW[c]} {v * 100:+.0f}% {'이하' if op == '<=' else '이상'}")
+            else:
+                txt.append(f"{S.INDICATORS[c]} {'하위' if op == '<=' else '상위'} {(v if op == '<=' else 1 - v) * 100:.0f}%")
+        return f"[{reg} · +{int(target * 100)}%] " + " + ".join(txt) + " (모두 맞기 시작한 날)"
     parts = " + ".join(f"{S.INDICATORS[n]} {S.MODES[m]} {int(round(w * 100))}%" for n, m, w in legs)
     return f"[{reg} · +{int(target * 100)}%] {parts} → 점수 {th:.2f} 돌파"
 
@@ -146,7 +180,7 @@ def update_log(out_dir: Path, frames: dict, names: dict, today: str,
             near = os_.astype(int).rolling(2 * BOTH_DAYS + 1, center=True, min_periods=1).max().astype(bool)
             for d in near[near].index:
                 both.add((t, f"{d:%Y-%m-%d}"))
-    L = [f"## {'1' if label == '하락장 1번' else '1-2'}. {label} 지표 실전 누적 기록 ({since}부터, 다음 날 시가 매수 · +5% 익절 · 10거래일)", "",
+    L = [f"## { {'하락장 1번': '1', '하락장 2번': '1-2', '하락장 3번': '1-3', '상승장 a': '1-4'}.get(label, '1-9') }. {label} 지표 실전 누적 기록 ({since}부터, 다음 날 시가 매수 · +5% 익절 · 10거래일)", "",
          f"누적 실전 승률: **{wins / len(done) * 100:.0f}% ({wins}/{len(done)})**" if len(done)
          else "누적 실전 승률: 아직 결과가 난 신호 없음", ""]
     if len(log):
@@ -399,7 +433,7 @@ def _random_combo(rng):
 def research_second(out_dir: Path, frames: dict, hold_frames: dict, today: str) -> list[str]:
     path = out_dir / "indicator2.csv"
     if not hold_frames:  # 다른 대형주 시세가 없으면 점수를 매길 수 없으니 표를 건드리지 않는다
-        return ["", "⚠️ 다른 대형주 시세를 못 받아 오늘 상승장 a 연구는 건너뜀"]
+        return ["", "⚠️ 다른 대형주 시세를 못 받아 오늘 상승장 b 연구는 건너뜀"]
     V = _load_table(path, hold_frames)
     seen = set(V["key"])
     rng = np.random.default_rng(int(hashlib.sha256(("i2" + today).encode()).hexdigest()[:8], 16))
@@ -435,13 +469,13 @@ def research_second(out_dir: Path, frames: dict, hold_frames: dict, today: str) 
     nh = len(hold_frames)
 
     ok = V[(V.w / V.n.clip(lower=1) >= 0.80) & (V.hold_n >= MIN_N) & (V.hold_p >= 0.75)]
-    L = ["", f"## 5. 상승장 a 연구 — 나스닥 상승장용 새 지표 (오늘 {len(rows)}개 · 누적 {len(V)}개 · +5%, 10거래일)", "",
-         "하락장 지표(1·2번)와 별개로 처음부터 새로 조합. 상승장 a 확정 기준: 관찰 종목 80% 이상 + 다른 대형주 75% 이상 + 각각 독립 신호 20번 이상.", ""]
+    L = ["", f"## 5. 상승장 b 연구 — 나스닥 상승장용 새 지표 (오늘 {len(rows)}개 · 누적 {len(V)}개 · +5%, 10거래일)", "",
+         "상승장 a(2027-01-01 확정, 급등 뒤 눌림목)와 다른 조합을 찾는다. 상승장 b 확정 기준: 관찰 종목 80% 이상 + 다른 대형주 75% 이상 + 각각 독립 신호 20번 이상.", ""]
     if ok.empty:
-        L.append("**상승장 a 확정: 아직 없음** (아래는 후보)")
+        L.append("**상승장 b 확정: 아직 없음** (아래는 후보)")
     else:
         r = ok.iloc[0]
-        L.append(f"**🏅 상승장 a 확정 후보: {describe(r['key'])}** — 관찰 종목 {pct(r.w, r.n)}, 다른 대형주 {_hpct(r)}")
+        L.append(f"**🏅 상승장 b 확정 후보: {describe(r['key'])}** — 관찰 종목 {pct(r.w, r.n)}, 다른 대형주 {_hpct(r)}")
         L.append(f"  - 종목별: {_by(r)}")
     L += ["", "| 순위 | 조합 | 관찰 종목 | 검증 구간(2024-07~) | 다른 대형주 |", "|---|---|---|---|---|"]
     for i, (_, r) in enumerate(V.head(8).iterrows(), 1):
