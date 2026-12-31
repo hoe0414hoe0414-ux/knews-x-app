@@ -1,22 +1,24 @@
-# 미국주식도우미 위젯이 쓰는 번호 붙은 보조지표 목록.
+# 미국주식도우미 위젯이 쓰는 보조지표 목록. 하락장 지표는 1, 2, 3…, 상승장 지표는 a, b, c… (2026-12-31 사장님 지시)
 # 여기에 한 묶음을 추가하면 다음 분석부터 위젯에 자동으로 나온다 (휴대폰 앱을 다시 설치할 필요 없음).
 #
+# id: 따옴표로 감싼 글자. 바뀌기 전 이름: 하락장 "1" = 옛 1번, "2" = 옛 3번, 상승장 "a" = 옛 2번
 # key 형식: 지표:방향:비중+지표:방향:비중@기준선|국면|목표수익률(%)
-#   지표 = swing_research.py 의 INDICATORS, 방향 = trd(높을 때)/rev(낮을 때), 국면 = up/down/any
-#   watch/variants.csv, watch/indicator2.csv 의 key 칸을 그대로 붙여 넣으면 된다.
+#   지표 = swing_research.py 의 INDICATORS, 방향 = trd(높을 때)/rev(낮을 때), 국면 = down(하락장)/up(상승장)
+#   watch/variants.csv, watch/indicator2.csv 의 key 칸을 그대로 붙여 넣으면 된다. 국면은 적는 칸과 같아야 한다.
 # key 를 비워 두면 '연구 중'으로만 표시하고 신호는 내지 않는다.
 # hold = 최대 보유 거래일
-indicators:
-  - num: 1
-    name: 하락장용
+down:
+  - id: "1"
+    name: 변동성+DMI+MFI
     key: "ATRP14:trd:30+DIDIFF:rev:55+MFI14:trd:15@0.85|down|5"
     hold: 10
-  - num: 2
-    name: 상승장용
-    key: ""
-    hold: 10
   # 2026-12-30 사장님 지시로 추가. 새벽 조합 연구 +5% 최종 통과 1위 (학습 20/23, 검증 19/21, 다른 대형주 65%·기준 53%)
-  - num: 3
-    name: 하락장 과매도 반등용
+  - id: "2"
+    name: 20일선+MACD+OBV
     key: "MA20DEV:rev:35+MACDH:trd:10+OBV20:rev:55@0.90|down|5"
+    hold: 10
+up:
+  - id: "a"
+    name: ""
+    key: ""
     hold: 10

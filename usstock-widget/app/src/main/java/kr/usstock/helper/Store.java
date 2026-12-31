@@ -115,11 +115,15 @@ final class Store {
         String failed = join(d.optJSONArray("failed"));
         if (!failed.isEmpty()) out.add(new Row(NOTE, R.color.warn, "시세를 못 받아 빠진 종목: " + failed, "", ""));
         if (detail) {
-            out.add(new Row(SECTION, R.color.sub, "보조지표", "", ""));
-            JSONArray a = d.optJSONArray("indicators");
-            for (int i = 0; a != null && i < a.length(); i++) {
-                JSONObject o = a.optJSONObject(i);
-                out.add(new Row(ITEM, R.color.text, o.optInt("no") + "번 " + o.optString("name"), "", o.optString("text")));
+            JSONArray groups = d.optJSONArray("groups");
+            for (int g = 0; groups != null && g < groups.length(); g++) {
+                JSONObject o = groups.optJSONObject(g);
+                out.add(new Row(SECTION, R.color.sub, o.optString("title"), "", ""));
+                JSONArray a = o.optJSONArray("rows");
+                for (int i = 0; a != null && i < a.length(); i++) {
+                    JSONObject r = a.optJSONObject(i);
+                    out.add(new Row(ITEM, R.color.text, r.optString("title"), "", r.optString("text")));
+                }
             }
             String waiting = join(d.optJSONArray("waiting"));
             if (!waiting.isEmpty()) {

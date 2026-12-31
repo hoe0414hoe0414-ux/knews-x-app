@@ -1,6 +1,6 @@
 """미국주식도우미 휴대폰 위젯용 분석 (미국 정규장 마감 직후 실행).
 
-관찰 종목(swing_watchlist.yaml)에 번호 붙은 보조지표(widget_indicators.yaml)를 모두 적용해
+관찰 종목(swing_watchlist.yaml)에 보조지표(widget_indicators.yaml: 하락장 1·2·3, 상승장 a·b·c)를 모두 적용해
   매수: 방금 끝난 장에서 새 신호가 뜬 종목 → 다음 장 시작가에 매수
   홀딩: 앞서 신호가 떠서 매수한 것으로 보고, 목표가에도 기한에도 아직 닿지 않은 종목
   매도: 방금 끝난 장에서 목표가에 닿았거나 보유 기한이 끝난 종목
@@ -136,6 +136,24 @@ def classify(df: pd.DataFrame, sig: pd.Series, target: float, hold: int) -> dict
     return None
 
 
+REGIMES = {"down": "하락장", "up": "상승장"}
+
+
+def label(i: str) -> str:
+    return f"{i}번" if i.isdigit() else i
+
+
+def load_indicators(path: Path = ROOT / "widget_indicators.yaml") -> list[dict]:
+    cfg = yaml.safe_load(path.read_text(encoding="utf-8"))
+    out = []
+    for regime in REGIMES:
+        for ind in cfg.get(regime) or []:
+            if ind.get("key") and D.parse_key(ind["key"])[2] != regime:
+                sys.exit(f"{REGIMES[regime]} 칸의 {ind['id']} 지표에 다른 국면의 key 가 적혀 있음: {ind['key']}")
+            out.append(ind | {"id": str(ind["id"]), "regime": regime})
+    return out
+
+
 def overlap_days(a: pd.Series, b: pd.Series) -> pd.Series:
     """두 지표 신호가 D.BOTH_DAYS 거래일 안에 함께 난 것을 그날 알 수 있는 날 (나중 신호가 난 날)."""
     def recent(s):
@@ -145,7 +163,7 @@ def overlap_days(a: pd.Series, b: pd.Series) -> pd.Series:
 
 def item(ticker: str, name: str, ind: dict, st: dict, rate: str, both: str = "") -> dict:
     """휴대폰에 보일 문구까지 여기서 만든다 (문구를 바꿔도 앱을 다시 설치하지 않게)."""
-    tag = f"{ind['num']}번"
+    tag = label(ind["id"])
     if st["state"] == "buy":
         right = f"${st['close']:,.2f}"
         sub = f"{tag} · 다음 장 시작가에 매수 · 산 값 +{ind['target'] * 100:.0f}%에 매도"
@@ -166,7 +184,7 @@ def item(ticker: str, name: str, ind: dict, st: dict, rate: str, both: str = "")
             sub = f"{tag} · {ind['hold']}거래일 끝 · 다음 장 시작가에 매도 · {bought}"
     if both:
         name, sub = f"⭐ {name}", f"{sub}\n⭐ {both}"
-    return {"ticker": ticker, "name": name, "no": ind["num"], "right": right, "sub": sub,
+    return {"ticker": ticker, "name": name, "right": right, "sub": sub,
             "rate": f"{tag} 이 종목 과거 승률 {rate}"}
 
 
@@ -184,6 +202,15 @@ def add(rows: list, new: dict):
 
 def rate_text(w: int, n: int) -> str:
     return f"{w / n * 100:.0f}% ({w}/{n})" if n else "기록 없음"
+
+
+def old_app_rows(inds: list, groups: dict) -> list:
+    """앱 1.0 은 숫자 번호만 '1번'으로 보여 줄 수 있어, 상승장 지표는 마지막 줄 설명에 붙인다. 1.1 부터는 groups 를 쓴다."""
+    rows = [{"no": int(i["id"]), "name": f"하락장 · {i['name']}", "text": r["text"]}
+            for i, r in zip([i for i in inds if i["regime"] == "down"], groups["down"]["rows"])]
+    for r in groups["up"]["rows"]:
+        rows[-1]["text"] += f"\n\n상승장 {r['title']}: {r['text']}"
+    return rows
 
 
 def analyze(data: dict, nq: pd.Series, watch: list, inds: list, now: float) -> dict:
@@ -214,50 +241,54 @@ def analyze(data: dict, nq: pd.Series, watch: list, inds: list, now: float) -> d
             continue
         frames[t] = (name, df.loc[f.index], f)
 
-    sigs = {}  # {지표 번호: {종목: 신호}}
+    sigs = {}  # {지표 id: {종목: 신호}}
     for ind in inds:
         if ind.get("key"):
             legs, th, regime, _ = D.parse_key(ind["key"])
-            sigs[ind["num"]] = {t: D.signal(f, legs, th, regime) for t, (_, _, f) in frames.items()}
-    pairs = {}  # {(번호, 번호): 과거 겹침 승률 문구}
-    for a, b in combinations(sorted(sigs), 2):
+            sigs[ind["id"]] = {t: D.signal(f, legs, th, regime) for t, (_, _, f) in frames.items()}
+    pairs = {}  # {(id, id): 과거 겹침 승률 문구}. 같은 국면끼리만 (하락장·상승장 신호는 함께 날 수 없다)
+    for x, y in combinations([i for i in inds if i["id"] in sigs], 2):
+        if x["regime"] != y["regime"]:
+            continue
+        a, b = x["id"], y["id"]
         res = [r for t, (_, df, _) in frames.items()
                for _, r in D.outcomes(df, overlap_days(sigs[a][t], sigs[b][t]), OVERLAP_TARGET) if r is not None]
         pairs[a, b] = rate_text(sum(res), len(res))
 
+    groups = {r: {"title": f"{REGIMES[r]} 지표", "rows": []} for r in REGIMES}
     for ind in inds:
-        num = ind["num"]
-        info = {"no": num, "name": ind["name"], "active": num in sigs}
-        if not info["active"]:
-            info["text"] = "연구 중"
-            out["indicators"].append(info)
+        me = ind["id"]
+        row = {"title": f"{label(me)}  {ind['name'] or ''}".strip(), "text": "연구 중"}
+        groups[ind["regime"]]["rows"].append(row)
+        if me not in sigs:
             continue
         target = D.parse_key(ind["key"])[3]
         ind = ind | {"target": target}
         wins = total = 0
         for t, (name, df, _) in frames.items():
-            sig = sigs[num][t]
+            sig = sigs[me][t]
             res = [r for _, r in D.outcomes(df, sig, target, ind["hold"]) if r is not None]
             wins, total = wins + sum(res), total + len(res)
             st = classify(df, sig, target, ind["hold"])
             if not st:
                 continue
             near = slice(max(st["p"] - D.BOTH_DAYS, 0), st["p"] + D.BOTH_DAYS + 1)
-            both = [f"{a}번+{b}번 겹침 · 겹쳤을 때 과거 승률 {txt}" for (a, b), txt in pairs.items()
-                    if num in (a, b) and sigs[b if num == a else a][t].iloc[near].any()]
+            both = [f"{label(a)}+{label(b)} 겹침 · 겹쳤을 때 과거 승률 {txt}" for (a, b), txt in pairs.items()
+                    if me in (a, b) and sigs[b if me == a else a][t].iloc[near].any()]
             add(out[st["state"]], item(t, name, ind, st, rate_text(sum(res), len(res)), "\n⭐ ".join(both)))
-        info["text"] = f"과거 승률 {rate_text(wins, total)} · +{target * 100:.0f}% 목표, {ind['hold']}거래일"
+        row["text"] = f"과거 승률 {rate_text(wins, total)} · +{target * 100:.0f}% 목표, {ind['hold']}거래일"
         for (a, b), txt in pairs.items():
-            if num == b:
-                info["text"] += f"\n⭐ {a}번과 겹치면 {txt}"
-        out["indicators"].append(info)
+            if me == b:
+                row["text"] += f"\n⭐ {label(a)}과 겹치면 {txt}"
+    out["groups"] = list(groups.values())
+    out["indicators"] = old_app_rows(inds, groups)
     return out
 
 
 def main():
     cfg = yaml.safe_load((ROOT / "swing_watchlist.yaml").read_text(encoding="utf-8"))
     watch = cfg["watch"] + (cfg.get("extra") or [])
-    inds = yaml.safe_load((ROOT / "widget_indicators.yaml").read_text(encoding="utf-8"))["indicators"]
+    inds = load_indicators()
     if os.getenv("WAIT_FOR_CLOSE") == "1":
         wait_for_close()
     now = time.time()
