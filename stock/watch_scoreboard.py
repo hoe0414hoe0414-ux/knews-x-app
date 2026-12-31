@@ -1,7 +1,7 @@
 """관찰 종목별 보조지표 성적표 (매일 새벽, swing_research.py 다음에 실행).
 
 stock/swing_watchlist.yaml 의 종목마다
-  1) 우리가 만든 보조지표(1번, K1~K3, K2+공포, 반등B)의 과거 승률과 오늘 신호
+  1) 우리가 만든 보조지표(하락장 1·2번, K1~K3, K2+공포, 반등B)의 과거 승률과 오늘 신호
   2) 새벽 연구에서 쌓인 상위 조합 중 그 종목에 가장 잘 맞는 조합
   3) 분석가 의견(적극 추천 비율)
 을 정리해 REPORT_DIR/watch/latest.md, watch/YYYY-MM-DD.md 로 저장한다.
@@ -50,10 +50,10 @@ def _cross(s: pd.Series, th: float) -> pd.Series:
 
 LIBRARY = {
     # 이름: (설명, 신호 함수, 목표, 최대 보유일)
-    "1번": ("나스닥 하락장 + 변동성30%·DMI낮음55%·MFI높음15% 점수 0.85 돌파 (12-24 첫 최종 통과)",
+    "하락장 1번": ("나스닥 하락장 + 변동성30%·DMI낮음55%·MFI높음15% 점수 0.85 돌파 (12-24 첫 최종 통과)",
            lambda f: _cross(_score(f, [("ATRP14", "trd", .30), ("DIDIFF", "rev", .55), ("MFI14", "trd", .15)]), .85)
            & (f["regime"] == "down"), 0.05, 10),
-    "3번": ("나스닥 하락장 + 20일선 아래35%·MACD높음10%·OBV약세55% 점수 0.90 돌파 (12-30 새벽 연구 검증 90%)",
+    "하락장 2번": ("나스닥 하락장 + 20일선 아래35%·MACD높음10%·OBV약세55% 점수 0.90 돌파 (12-30 새벽 연구 검증 90%)",
            lambda f: _cross(_score(f, [("MA20DEV", "rev", .35), ("MACDH", "trd", .10), ("OBV20", "rev", .55)]), .90)
            & (f["regime"] == "down"), 0.05, 10),
     "K1 돌파형": ("MACD 상위20% + ADX 상위10% + ROC10 상위20%, 변동성 4%↑",
@@ -180,6 +180,12 @@ def main():
     L = [f"# 관찰 종목별 보조지표 성적표 {today}", "",
          f"오늘 나스닥 국면: **{'상승장' if reg.iloc[-1] == 'up' else '하락장'}** · "
          "승률 = 독립 신호(10거래일 안 연속 신호는 1번) 기준, 다음 날 시가 매수 · 목표가 지정가 익절", ""]
+    # 지표 이름 체계 (2026-12-31 사장님): 하락장 지표는 1·2·3번, 상승장 지표는 a·b·c
+    L += ["## 지표 체계 (하락장 1·2·3번 / 상승장 a·b·c, 모두 +5% 목표 · 최대 10거래일)", "",
+          "| 국면 | 이름 | 조건 | 상태 |", "|---|---|---|---|",
+          f"| 하락장 | 1번 | {D.describe(D.BASE_KEY)} | 사용 중 |",
+          f"| 하락장 | 2번 | {D.describe(D.KEY3)} | 사용 중 (옛 이름 3번) |",
+          "| 상승장 | a | 아직 없음 (아래 5번 연구 중, 옛 이름 보조지표 2번) | 연구 중 |", ""]
     lib_names = list(LIBRARY)
     L += ["## 한눈에 보기 (전체 기간 승률 · 신호 수, 🔔 = 오늘 신호)", "",
           "'가장 잘 맞는 지표' = 신호 5번 이상인 것 중 보수적 승률 하한이 가장 높은 것", "",
@@ -244,7 +250,7 @@ def main():
 
     # ---- 매일 새벽 할 일 4가지 (2026-12-25 사장님 지시)
     L += [""] + D.update_log(out, frames, names, today, other_key=D.KEY3)
-    L += [""] + D.update_log(out, frames, names, today, key=D.KEY3, label="3번", fname="signals_log3.csv",
+    L += [""] + D.update_log(out, frames, names, today, key=D.KEY3, label="하락장 2번", fname="signals_log3.csv",
                              since="2026-12-30", other_key=D.BASE_KEY)
     hold_frames = {}
     try:

@@ -4,7 +4,7 @@
 2. 1번의 요소(지표·비중·기준선)를 바꾼 변형을 매일 수백 개 시험 → watch/variants.csv (누적, 중복 없음)
 3. 나스닥 상승장·하락장별로 가장 믿을 만한 지표를 골라 추천 기준을 정한다
 4. 적극 추천 종목 2개의 분석가 의견 변화를 감시한다 → watch/analyst_base.json (선정 당시 기준값)
-5. 보조지표 2번(나스닥 상승장용, 1번과 별개로 새로 조합) 연구 → watch/indicator2.csv (2026-12-25 추가)
+5. 상승장 a (옛 이름 보조지표 2번, 나스닥 상승장용, 하락장 지표와 별개로 새로 조합) 연구 → watch/indicator2.csv (2026-12-25 추가)
 
 과거 데이터 결과이며 투자 권유가 아니다.
 """
@@ -24,9 +24,9 @@ import swing_research as S
 BASE_LEGS = (("ATRP14", "trd", 0.30), ("DIDIFF", "rev", 0.55), ("MFI14", "trd", 0.15))
 BASE_TH = 0.85
 BASE_KEY = "ATRP14:trd:30+DIDIFF:rev:55+MFI14:trd:15@0.85|down|5"
-# 3번 (2026-12-30 사장님 지시로 위젯에 추가): 새벽 연구 +5% 1위, 관찰 종목 검증 90%. 다른 대형주에선 단독 61~67%.
+# 하락장 2번 (옛 이름 3번, 2026-12-30 위젯에 추가. 12-31 사장님: 하락장은 1·2·3, 상승장은 a·b·c): 새벽 연구 +5% 1위, 관찰 종목 검증 90%. 다른 대형주에선 단독 61~67%.
 KEY3 = "MA20DEV:rev:35+MACDH:trd:10+OBV20:rev:55@0.90|down|5"
-BOTH_DAYS = 3  # 1번·3번이 이 거래일 안에 함께 나면 '겹침' (과거 겹침: 관찰 11/11, 다른 대형주 9/11)
+BOTH_DAYS = 3  # 하락장 1번·2번이 이 거래일 안에 함께 나면 '겹침' (과거 겹침: 관찰 11/11, 다른 대형주 9/11)
 VARIANTS_PER_NIGHT = 400
 MIN_N = 20          # 변형 채택에 필요한 최소 독립 신호 (관찰 종목 합계)
 GAP = 10
@@ -91,7 +91,7 @@ def describe(key: str) -> str:
 # ---------------------------------------------------------------- 1. 실전 신호 누적 기록
 
 def update_log(out_dir: Path, frames: dict, names: dict, today: str,
-               key: str = BASE_KEY, label: str = "1번", fname: str = "signals_log.csv",
+               key: str = BASE_KEY, label: str = "하락장 1번", fname: str = "signals_log.csv",
                since: str = "2026-12-25", other_key: str | None = None) -> list[str]:
     path = out_dir / fname
     cols = ["signal_date", "ticker", "name", "entry_date", "entry_price", "target_price", "deadline", "status", "result_date"]
@@ -146,14 +146,14 @@ def update_log(out_dir: Path, frames: dict, names: dict, today: str,
             near = os_.astype(int).rolling(2 * BOTH_DAYS + 1, center=True, min_periods=1).max().astype(bool)
             for d in near[near].index:
                 both.add((t, f"{d:%Y-%m-%d}"))
-    L = [f"## {'1' if label == '1번' else '1-2'}. {label} 지표 실전 누적 기록 ({since}부터, 다음 날 시가 매수 · +5% 익절 · 10거래일)", "",
+    L = [f"## {'1' if label == '하락장 1번' else '1-2'}. {label} 지표 실전 누적 기록 ({since}부터, 다음 날 시가 매수 · +5% 익절 · 10거래일)", "",
          f"누적 실전 승률: **{wins / len(done) * 100:.0f}% ({wins}/{len(done)})**" if len(done)
          else "누적 실전 승률: 아직 결과가 난 신호 없음", ""]
     if len(log):
         L += ["| 신호일 | 종목 | 매수일 | 매수가 | 목표가 | 기한 | 상태 |", "|---|---|---|---|---|---|---|"]
         for _, r in log.tail(15).iloc[::-1].iterrows():
             st = r["status"] + (f" ({r['result_date']})" if isinstance(r["result_date"], str) and r["result_date"] else "")
-            mark = " ⭐1번·3번 겹침" if (r["ticker"], r["signal_date"]) in both else ""
+            mark = " ⭐하락장 1·2번 겹침" if (r["ticker"], r["signal_date"]) in both else ""
             L.append(f"| {r['signal_date']} | {r['name']}{mark} | {r['entry_date'] or '-'} | {r['entry_price'] or '-'} | "
                      f"{r['target_price'] or '-'} | {r['deadline'] or '-'} | {st} |")
     return L
@@ -270,7 +270,7 @@ def _by(r):
 def research_variants(out_dir: Path, frames: dict, hold_frames: dict, today: str) -> list[str]:
     path = out_dir / "variants.csv"
     if not hold_frames:  # 다른 대형주 시세가 없으면 점수를 매길 수 없으니 표를 건드리지 않는다
-        return ["", "⚠️ 다른 대형주 시세를 못 받아 오늘 1번 변형 연구는 건너뜀"]
+        return ["", "⚠️ 다른 대형주 시세를 못 받아 오늘 하락장 1번 변형 연구는 건너뜀"]
     V = _load_table(path, hold_frames)
     seen = set(V["key"])
     rng = np.random.default_rng(int(hashlib.sha256(("v" + today).encode()).hexdigest()[:8], 16))
@@ -312,12 +312,12 @@ def research_variants(out_dir: Path, frames: dict, hold_frames: dict, today: str
     nh = len(hold_frames)
 
     base = V[V["key"] == BASE_KEY]
-    L = ["", f"## 2. 1번 변형 연구 (오늘 {len(rows)}개 시험 · 누적 {len(V)}개 · +5% 목표, 10거래일)", "",
+    L = ["", f"## 2. 하락장 1번 변형 연구 (오늘 {len(rows)}개 시험 · 누적 {len(V)}개 · +5% 목표, 10거래일)", "",
          f"점수 = 관찰 종목과 다른 대형주 {nh}개 중 더 나쁜 쪽의 보수적 승률 하한. 두 곳 모두에서 좋아야 위로 올라온다. "
          "다른 대형주 승률은 신호를 합치지 않고 종목별 승률을 표본 수의 제곱근으로 가중 평균한 값.", ""]
     if len(base):
         b = base.iloc[0]
-        L.append(f"- 기준(1번): 관찰 종목 {pct(b.w, b.n)} · 검증 구간 {pct(b.test_w, b.test_n)} · 다른 대형주 {_hpct(b)}")
+        L.append(f"- 기준(하락장 1번): 관찰 종목 {pct(b.w, b.n)} · 검증 구간 {pct(b.test_w, b.test_n)} · 다른 대형주 {_hpct(b)}")
         L.append(f"  - 종목별: {_by(b)}")
     L += ["", "| 순위 | 변형 | 관찰 종목 | 검증 구간(2024-07~) | 다른 대형주 |", "|---|---|---|---|---|"]
     for i, (_, r) in enumerate(V.head(8).iterrows(), 1):
@@ -333,7 +333,7 @@ def research_variants(out_dir: Path, frames: dict, hold_frames: dict, today: str
         cand = V[V["key"].str.contains(f"\\|{reg}\\|")].copy()
         cand = cand[(cand.w / cand.n >= 0.75) & (cand.hold_n >= MIN_N) & (cand.hold_p >= 0.70)]
         if cand.empty:
-            L.append(f"- **나스닥 {label}**: 기준을 넘는 지표 아직 없음" + (" → 1번 사용" if reg == "down" else " → 매수 쉬기 권장"))
+            L.append(f"- **나스닥 {label}**: 기준을 넘는 지표 아직 없음" + (" → 하락장 1·2번 사용" if reg == "down" else " → 매수 쉬기 권장"))
         else:
             r = cand.iloc[0]
             L.append(f"- **나스닥 {label}**: {describe(r['key'])} — 관찰 종목 {pct(r.w, r.n)}, 다른 대형주 {_hpct(r)}")
@@ -399,7 +399,7 @@ def _random_combo(rng):
 def research_second(out_dir: Path, frames: dict, hold_frames: dict, today: str) -> list[str]:
     path = out_dir / "indicator2.csv"
     if not hold_frames:  # 다른 대형주 시세가 없으면 점수를 매길 수 없으니 표를 건드리지 않는다
-        return ["", "⚠️ 다른 대형주 시세를 못 받아 오늘 2번 연구는 건너뜀"]
+        return ["", "⚠️ 다른 대형주 시세를 못 받아 오늘 상승장 a 연구는 건너뜀"]
     V = _load_table(path, hold_frames)
     seen = set(V["key"])
     rng = np.random.default_rng(int(hashlib.sha256(("i2" + today).encode()).hexdigest()[:8], 16))
@@ -435,13 +435,13 @@ def research_second(out_dir: Path, frames: dict, hold_frames: dict, today: str) 
     nh = len(hold_frames)
 
     ok = V[(V.w / V.n.clip(lower=1) >= 0.80) & (V.hold_n >= MIN_N) & (V.hold_p >= 0.75)]
-    L = ["", f"## 5. 보조지표 2번 연구 — 나스닥 상승장용 새 지표 (오늘 {len(rows)}개 · 누적 {len(V)}개 · +5%, 10거래일)", "",
-         "1번(하락장 전용)과 별개로 처음부터 새로 조합. 2번 확정 기준: 관찰 종목 80% 이상 + 다른 대형주 75% 이상 + 각각 독립 신호 20번 이상.", ""]
+    L = ["", f"## 5. 상승장 a 연구 — 나스닥 상승장용 새 지표 (오늘 {len(rows)}개 · 누적 {len(V)}개 · +5%, 10거래일)", "",
+         "하락장 지표(1·2번)와 별개로 처음부터 새로 조합. 상승장 a 확정 기준: 관찰 종목 80% 이상 + 다른 대형주 75% 이상 + 각각 독립 신호 20번 이상.", ""]
     if ok.empty:
-        L.append("**2번 확정: 아직 없음** (아래는 후보)")
+        L.append("**상승장 a 확정: 아직 없음** (아래는 후보)")
     else:
         r = ok.iloc[0]
-        L.append(f"**🏅 2번 확정 후보: {describe(r['key'])}** — 관찰 종목 {pct(r.w, r.n)}, 다른 대형주 {_hpct(r)}")
+        L.append(f"**🏅 상승장 a 확정 후보: {describe(r['key'])}** — 관찰 종목 {pct(r.w, r.n)}, 다른 대형주 {_hpct(r)}")
         L.append(f"  - 종목별: {_by(r)}")
     L += ["", "| 순위 | 조합 | 관찰 종목 | 검증 구간(2024-07~) | 다른 대형주 |", "|---|---|---|---|---|"]
     for i, (_, r) in enumerate(V.head(8).iterrows(), 1):
