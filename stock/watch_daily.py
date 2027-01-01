@@ -31,6 +31,8 @@ KEY_UP_A = "RULE:DD20<=-0.10,RET20>=0.13,RET5<=-0.04@0|up|5"
 KEY_DOWN3 = "RULE:MA200D<=-0.25,RET10<=-0.08,ADX14>=0.60@0|down|5"
 # 상승장 b 후보 (2027-01-01 새벽 2회차): 조건은 통과했지만 기준값을 흔들면 64~71%로 떨어지는 칸이 있어 위젯에는 안 넣고 성적표로만 지켜본다.
 KEY_UP_B_CAND = "RULE:DD20<=-0.08,RET20>=0.25@0|up|5"
+# 하락장 후보 (2027-01-01 새벽 조합 연구 새 통과, 사장님: 새로 발견한 지표는 추적 관찰만). 위젯 미반영.
+KEY_DOWN_CAND = "ATRP14:trd:75+BBPB20:trd:10+STOCH14:rev:15@0.90|down|5"
 BOTH_DAYS = 3  # 하락장 1번·2번이 이 거래일 안에 함께 나면 '겹침' (과거 겹침: 관찰 11/11, 다른 대형주 9/11)
 VARIANTS_PER_NIGHT = 400
 MIN_N = 20          # 변형 채택에 필요한 최소 독립 신호 (관찰 종목 합계)
@@ -182,7 +184,7 @@ def update_log(out_dir: Path, frames: dict, names: dict, today: str,
             near = os_.astype(int).rolling(2 * BOTH_DAYS + 1, center=True, min_periods=1).max().astype(bool)
             for d in near[near].index:
                 both.add((t, f"{d:%Y-%m-%d}"))
-    L = [f"## { {'하락장 1번': '1', '하락장 2번': '1-2', '하락장 3번': '1-3', '상승장 a': '1-4'}.get(label, '1-9') }. {label} 지표 실전 누적 기록 ({since}부터, 다음 날 시가 매수 · +5% 익절 · 10거래일)", "",
+    L = [f"## { {'하락장 1번': '1', '하락장 2번': '1-2', '하락장 3번': '1-3', '상승장 a': '1-4', '상승장 b 후보': '1-5', '하락장 후보': '1-6'}.get(label, '1-9') }. {label} 지표 실전 누적 기록 ({since}부터, 다음 날 시가 매수 · +5% 익절 · 10거래일)", "",
          f"누적 실전 승률: **{wins / len(done) * 100:.0f}% ({wins}/{len(done)})**" if len(done)
          else "누적 실전 승률: 아직 결과가 난 신호 없음", ""]
     if len(log):
