@@ -60,10 +60,6 @@ LIBRARY = {
                lambda f: D.signal(f, *D.parse_key(D.KEY_DOWN3)[:3]), 0.05, 10),
     "상승장 a": ("나스닥 상승장 + 20일 +13% 이상 오른 뒤 20일 고점 −10%·5일 −4% 눌림 (2027-01-01 새벽 연구)",
               lambda f: D.signal(f, *D.parse_key(D.KEY_UP_A)[:3]), 0.05, 10),
-    "상승장 b 후보": ("나스닥 상승장 + 20일 +25% 이상 급등한 종목이 20일 고점 −8% 눌림 (2027-01-01 후보, 위젯 미반영)",
-                 lambda f: D.signal(f, *D.parse_key(D.KEY_UP_B_CAND)[:3]), 0.05, 10),
-    "하락장 후보": ("나스닥 하락장 + 변동성높음75%·볼린저높음10%·스토캐스틱낮음15% 점수 0.90 돌파 (2027-01-01 새벽 연구 새 통과, 위젯 미반영)",
-               lambda f: D.signal(f, *D.parse_key(D.KEY_DOWN_CAND)[:3]), 0.05, 10),
     "K1 돌파형": ("MACD 상위20% + ADX 상위10% + ROC10 상위20%, 변동성 4%↑",
                lambda f: (f.MACDH >= .8) & (f.ADX14 >= .9) & (f.ROC10 >= .8) & (f.ATR_ABS >= .04), 0.10, 15),
     "K2 급락반등형": ("20일선 이격 하위20% + ADX 상위20% + ROC10 하위10%, 변동성 4%↑",
@@ -76,6 +72,8 @@ LIBRARY = {
     "반등B": ("20일선 이격 하위20% + DMI 하위10% + 변동성 상위20%",
              lambda f: (f.MA20DEV <= .2) & (f.DIDIFF <= .1) & (f.ATRP14 >= .8), 0.05, 10),
 }
+for _nm, _key, _f, _s in D.CANDIDATES:  # 추적 관찰 후보 (위젯 미반영)
+    LIBRARY[_nm] = (D.describe(_key) + " (추적 관찰 후보)", lambda f, k=_key: D.signal(f, *D.parse_key(k)[:3]), 0.05, 10)
 
 
 def evaluate(df: pd.DataFrame, sig: pd.Series, target: float, hold: int):
@@ -195,8 +193,8 @@ def main():
           f"| 하락장 | 2번 | {D.describe(D.KEY3)} | 사용 중 (옛 이름 3번) |",
           f"| 하락장 | 3번 | {D.describe(D.KEY_DOWN3)} | 사용 중 (2027-01-01 확정) |",
           f"| 상승장 | a | {D.describe(D.KEY_UP_A)} | 사용 중 (2027-01-01 확정) |",
-          f"| 상승장 | b 후보 | {D.describe(D.KEY_UP_B_CAND)} | 추적 관찰 (위젯 미반영) |",
-          f"| 하락장 | 후보 | {D.describe(D.KEY_DOWN_CAND)} | 추적 관찰 (위젯 미반영) |", ""]
+          ] + [f"| {'상승장' if D.parse_key(k)[2] == 'up' else '하락장'} | {nm} | {D.describe(k)} | 추적 관찰 (위젯 미반영) |"
+               for nm, k, _f, _s in D.CANDIDATES] + [""]
     lib_names = list(LIBRARY)
     L += ["## 한눈에 보기 (전체 기간 승률 · 신호 수, 🔔 = 오늘 신호)", "",
           "'가장 잘 맞는 지표' = 신호 5번 이상인 것 중 보수적 승률 하한이 가장 높은 것", "",
@@ -268,10 +266,8 @@ def main():
     L += [""] + D.update_log(out, frames, names, today, key=D.KEY_UP_A, label="상승장 a", fname="signals_log_a.csv",
                              since="2027-01-01")
     # 사장님(2027-01-01): 새로 발견한 지표는 위젯에 넣지 말고 추적 관찰만
-    L += [""] + D.update_log(out, frames, names, today, key=D.KEY_UP_B_CAND, label="상승장 b 후보",
-                             fname="signals_log_bcand.csv", since="2027-01-02")
-    L += [""] + D.update_log(out, frames, names, today, key=D.KEY_DOWN_CAND, label="하락장 후보",
-                             fname="signals_log_dcand.csv", since="2027-01-02")
+    for nm, key, fname, since in D.CANDIDATES:
+        L += [""] + D.update_log(out, frames, names, today, key=key, label=nm, fname=fname, since=since)
     hold_frames = {}
     try:
         hold_t = [t for t in S.HOLDOUT if t not in frames]
