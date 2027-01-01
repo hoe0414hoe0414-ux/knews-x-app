@@ -369,7 +369,7 @@ def research_variants(out_dir: Path, frames: dict, hold_frames: dict, today: str
         cand = V[V["key"].str.contains(f"\\|{reg}\\|")].copy()
         cand = cand[(cand.w / cand.n >= 0.75) & (cand.hold_n >= MIN_N) & (cand.hold_p >= 0.70)]
         if cand.empty:
-            L.append(f"- **나스닥 {label}**: 기준을 넘는 지표 아직 없음" + (" → 하락장 1·2번 사용" if reg == "down" else " → 매수 쉬기 권장"))
+            L.append(f"- **나스닥 {label}**: 기준을 넘는 지표 아직 없음" + (" → 하락장 1·2·3번 사용" if reg == "down" else " → 상승장 a 사용"))
         else:
             r = cand.iloc[0]
             L.append(f"- **나스닥 {label}**: {describe(r['key'])} — 관찰 종목 {pct(r.w, r.n)}, 다른 대형주 {_hpct(r)}")
