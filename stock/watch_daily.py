@@ -40,6 +40,10 @@ CANDIDATES = [
     ("하락장 후보 1", KEY_DOWN_CAND, "signals_log_dcand.csv", "2027-01-02"),
     ("하락장 후보 2", "ATRP14:trd:50+BBPB20:trd:15+RSI14:rev:35@0.85|down|5", "signals_log_dcand2.csv", "2027-01-02"),
 ]
+# 업그레이드 연구 그룹 (사장님 2027-01-02): 탈락한 조합(등록 뒤 3개월 60% 이하, 후보 실전 10번 80% 미만)을 넣으면
+# 같은 재료로 수치(비중·기준선 / 규칙 기준값)만 바꿔 80% 이상을 찾는다. 찾은 것은 위젯이 아니라 CANDIDATES 후보로.
+# (이름, 원래 key, 탈락일)
+UPGRADE = []
 BOTH_DAYS = 3  # 하락장 1번·2번이 이 거래일 안에 함께 나면 '겹침' (과거 겹침: 관찰 11/11, 다른 대형주 9/11)
 VARIANTS_PER_NIGHT = 400
 MIN_N = 20          # 변형 채택에 필요한 최소 독립 신호 (관찰 종목 합계)
@@ -194,11 +198,11 @@ def update_log(out_dir: Path, frames: dict, names: dict, today: str,
     L = [f"## { {'하락장 1번': '1', '하락장 2번': '1-2', '하락장 3번': '1-3', '상승장 a': '1-4', '상승장 b 후보': '1-5', '하락장 후보': '1-6'}.get(label, '1-5') }. {label} 지표 실전 누적 기록 ({since}부터, 다음 날 시가 매수 · +5% 익절 · 10거래일)", "",
          f"누적 실전 승률: **{wins / len(done) * 100:.0f}% ({wins}/{len(done)})**" if len(done)
          else "누적 실전 승률: 아직 결과가 난 신호 없음", ""]
-    # 사장님 2027-01-02: 등록된 지표도 최근 3개월 실전 승률이 60% 아래면 탈락 (결과 난 신호 3번 이상일 때만 판정)
+    # 사장님 2027-01-02: 등록된 지표도 최근 3개월 실전 승률이 60% 이하면 신호 수와 상관없이 바로 탈락
     rec = done[pd.to_datetime(done["signal_date"]) >= pd.Timestamp(today) - pd.Timedelta(days=91)]
     if len(rec):
         rw = int((rec["status"] == "성공").sum())
-        flag = " ⚠️ 60% 미만 → 탈락 기준" if len(rec) >= 3 and rw / len(rec) < 0.6 else ""
+        flag = " ⚠️ 60% 이하 → 탈락 기준" if rw / len(rec) <= 0.6 else ""
         L.insert(-1, f"최근 3개월 실전 승률: {rw / len(rec) * 100:.0f}% ({rw}/{len(rec)}){flag}")
     if len(log):
         L += ["| 신호일 | 종목 | 매수일 | 매수가 | 목표가 | 기한 | 상태 |", "|---|---|---|---|---|---|---|"]
@@ -244,6 +248,81 @@ def mutate(rng, legs, th, regime):
     if abs(sum(w for _, _, w in legs) - 1) > 1e-6 or any(w <= 0 for _, _, w in legs):
         return None
     return legs, th, regime
+
+
+def tweak(rng, legs, th, regime):
+    """같은 재료·같은 국면에서 수치만 바꾼다 (업그레이드 연구용)."""
+    if legs and legs[0][0] == "RULE":
+        conds = [list(c) for c in legs[0][1]]
+        for c in conds:
+            if rng.random() < 0.6:
+                c[2] = round(c[2] * (1 + rng.uniform(-0.35, 0.35)), 3) if c[0] in RAW else \
+                    round(min(max(c[2] + rng.uniform(-0.15, 0.15), 0.02), 0.98), 2)
+        return (("RULE", tuple(tuple(c) for c in conds)),), th, regime
+    legs = [list(x) for x in legs]
+    if len(legs) > 1 and rng.random() < 0.6:
+        i, j = rng.choice(len(legs), 2, replace=False)
+        d = float(rng.choice([0.05, 0.10, 0.15]))
+        if legs[i][2] - d >= 0.05:
+            legs[i][2] -= d
+            legs[j][2] += d
+    if rng.random() < 0.6:
+        th = float(rng.choice([0.75, 0.80, 0.85, 0.90, 0.95]))
+    return tuple(sorted((n, m, round(w, 2)) for n, m, w in legs)), th, regime
+
+
+def rule_key(legs, th, regime, target) -> str:
+    if legs and legs[0][0] == "RULE":
+        return "RULE:" + ",".join(f"{c}{o}{v:g}" for c, o, v in legs[0][1]) + f"@0|{regime}|{int(round(target * 100))}"
+    return key_of(legs, th, regime, target)
+
+
+def research_upgrade(out_dir: Path, frames: dict, hold_frames: dict, today: str, per: int = 300) -> list[str]:
+    if not UPGRADE:
+        return ["", "## 6. 탈락 조합 업그레이드 연구", "", "- 탈락한 조합 없음"]
+    if not hold_frames:
+        return ["", "⚠️ 다른 대형주 시세를 못 받아 오늘 업그레이드 연구는 건너뜀"]
+    path = out_dir / "upgrade.csv"
+    cols = ["date", "from", "key", "w", "n", "test_w", "test_n", "hold_p", "hold_n", "score"]
+    V = pd.read_csv(path) if path.exists() else pd.DataFrame(columns=cols)
+    seen = set(V["key"])
+    rng = np.random.default_rng(int(hashlib.sha256(("u" + today).encode()).hexdigest()[:8], 16))
+    rows = []
+    for name, key, _ in UPGRADE:
+        legs, th, regime, target = parse_key(key)
+        tops = [parse_key(k)[:3] for k in V[V["from"] == name].sort_values("score", ascending=False)["key"].head(10)]
+        for _ in range(per):
+            base = tops[rng.integers(len(tops))] if tops and rng.random() < 0.5 else (legs, th, regime)
+            m = tweak(rng, *base)
+            k = rule_key(*m, target)
+            if k in seen:
+                continue
+            seen.add(k)
+            w, n, wt, nt = eval_pool(frames, *m, target)
+            if n < MIN_N:
+                continue
+            hp, hn, _hb = eval_hold(hold_frames, *m, target)
+            rows.append([today, name, k, w, n, wt, nt, round(hp, 4), hn, round(hold_score(w, n, hp, hn), 4)])
+    V = pd.concat([V, pd.DataFrame(rows, columns=cols)], ignore_index=True)
+    V = V.sort_values("score", ascending=False).drop_duplicates("key").head(3000)
+    V.to_csv(path, index=False)
+    L = ["", f"## 6. 탈락 조합 업그레이드 연구 (같은 재료로 수치만 바꿈 · 오늘 {len(rows)}개)", "",
+         "통과 기준: 관찰 종목 80% 이상 + 검증 구간(2024-07~) 75% 이상 + 다른 대형주 75% 이상, 각 20신호 이상. "
+         "통과하면 위젯이 아니라 후보로 실전 추적.", ""]
+    for name, key, gone in UPGRADE:
+        sub = V[V["from"] == name]
+        ok = sub[(sub.w / sub.n.clip(lower=1) >= 0.80) & (sub.test_n >= 5) & (sub.test_w / sub.test_n.clip(lower=1) >= 0.75)
+                 & (sub.hold_n >= MIN_N) & (sub.hold_p >= 0.75)]
+        L.append(f"- **{name}** (탈락 {gone}, 원래 {describe(key)})")
+        if len(ok):
+            r = ok.iloc[0]
+            L.append(f"  - 🏅 업그레이드 후보: `{r['key']}` — 관찰 {_pct(r.w, r.n)}, 검증 구간 {_pct(r.test_w, r.test_n)}, 다른 대형주 {_hpct(r)}")
+        elif len(sub):
+            r = sub.iloc[0]
+            L.append(f"  - 아직 없음. 최고: 관찰 {_pct(r.w, r.n)}, 다른 대형주 {_hpct(r)}")
+        else:
+            L.append("  - 아직 시험 결과 없음")
+    return L
 
 
 def eval_pool(frames: dict, legs, th, regime, target):
