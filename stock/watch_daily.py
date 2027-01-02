@@ -194,6 +194,12 @@ def update_log(out_dir: Path, frames: dict, names: dict, today: str,
     L = [f"## { {'하락장 1번': '1', '하락장 2번': '1-2', '하락장 3번': '1-3', '상승장 a': '1-4', '상승장 b 후보': '1-5', '하락장 후보': '1-6'}.get(label, '1-5') }. {label} 지표 실전 누적 기록 ({since}부터, 다음 날 시가 매수 · +5% 익절 · 10거래일)", "",
          f"누적 실전 승률: **{wins / len(done) * 100:.0f}% ({wins}/{len(done)})**" if len(done)
          else "누적 실전 승률: 아직 결과가 난 신호 없음", ""]
+    # 사장님 2027-01-02: 등록된 지표도 최근 3개월 실전 승률이 60% 아래면 탈락 (결과 난 신호 3번 이상일 때만 판정)
+    rec = done[pd.to_datetime(done["signal_date"]) >= pd.Timestamp(today) - pd.Timedelta(days=91)]
+    if len(rec):
+        rw = int((rec["status"] == "성공").sum())
+        flag = " ⚠️ 60% 미만 → 탈락 기준" if len(rec) >= 3 and rw / len(rec) < 0.6 else ""
+        L.insert(-1, f"최근 3개월 실전 승률: {rw / len(rec) * 100:.0f}% ({rw}/{len(rec)}){flag}")
     if len(log):
         L += ["| 신호일 | 종목 | 매수일 | 매수가 | 목표가 | 기한 | 상태 |", "|---|---|---|---|---|---|---|"]
         for _, r in log.tail(15).iloc[::-1].iterrows():
